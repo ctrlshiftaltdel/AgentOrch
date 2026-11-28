@@ -246,8 +246,14 @@ def run_update(project, *, mode: str, source, edition: str,
     """Run one PLAN or APPLY against ``project`` and return the report dict."""
     if mode not in ('PLAN', 'APPLY'):
         raise ValueError(f'mode must be PLAN or APPLY, got {mode!r}')
-    if edition not in ('local', 'github'):
-        raise ValueError(f'edition must be local or github, got {edition!r}')
+    if edition == 'local':
+        raise ValueError(
+            'edition `local` is retired: the mainline and every next-generation install '
+            'package provide the `github` edition only. Keep the project on the verified '
+            'Release v2.0.0 (tag v2.0.0) and do not upgrade this kit, or run the one-time '
+            'approved local -> github migration in kit/orchestration.md section 6 first.')
+    if edition != 'github':
+        raise ValueError(f'edition must be github, got {edition!r}')
     project = Path(project)
     if not project.is_dir():
         raise ValueError(f'project root does not exist or is not a directory: {project}')

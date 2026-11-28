@@ -667,7 +667,7 @@ Release 版本与 Format 是两条序列。本仓库更新器现在把第 10 项
 
 ### 13.9 edition 结果形态
 
-- `local`：入口返回任务包 + 分支 / Worktree 交付，`carrier=local_task_database`，`writes=[]`；入口**不写**任务库。平铺布局在项目根用 `python scripts/orchestrator.py task add --id <ID> / ready / dispatch` 登记；隔离布局在宿主根用 `python agentorch/scripts/orchestrator.py --layout isolated task add --id <ID> / ready / dispatch` 登记，任务库位于 `agentorch/.local/orchestration/`。登记后按 G1–G6 审查。
+- **`local`（已随 #280 退场，仅 Release `v2.0.0` 有效）**：入口曾返回任务包 + 分支 / Worktree 交付（`carrier=local_task_database`，`writes=[]`），由操作者用 `scripts/orchestrator.py task add / ready / dispatch` 登记。当前主线不再生成该载荷：`edition: local` 在入口处失败关闭，给出固定 Release `v2.0.0`、一次性迁移与单次回退的指引。
 - `github`：入口返回 Issue 正文 + Draft PR payload，`carrier=issue_and_draft_pr`，`writes=[]`；入口**不调用** `gh`。创建 Issue / Draft PR 并回链，走 `PR_OPEN` → `REVIEW_READY` → G1–G6。
 - 两者共用同一份 gate 记录（`requires_review=true`、`self_approval_allowed=false`、`auto_merge=false`、冲突与 `HD-*` 列表、报告契约校验结果）；差异只在载体，不在门禁。`local` 不得假装具备 GitHub 自动化，`github` 不得写本地任务库。
 

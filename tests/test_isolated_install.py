@@ -774,9 +774,14 @@ class IsolatedInstallTest(unittest.TestCase):
                                           env=dict(os.environ, PYTHONPATH=str(path)),
                                           capture_output=True, text=True)
                 expected, actual = run(baseline_root), run(ROOT)
+                # `--edition` intentionally lost `local` with the edition
+                # retirement (#280), so argparse prints a smaller choice list in
+                # the usage line. Everything else stays byte-identical.
+                expected_stdout = expected.stdout.replace('{local,github}', '{github}')
+                expected_stderr = expected.stderr.replace('{local,github}', '{github}')
                 self.assertEqual(actual.returncode, expected.returncode)
-                self.assertEqual(actual.stdout, expected.stdout)
-                self.assertEqual(actual.stderr, expected.stderr)
+                self.assertEqual(actual.stdout, expected_stdout)
+                self.assertEqual(actual.stderr, expected_stderr)
 
     def test_empty_rollback_never_installs_in_real_cli(self):
         import subprocess
@@ -6258,12 +6263,22 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         self.assertTrue(commands, steps)
         return commands
 
-    def test_updater_local_next_steps_run_from_the_documented_root(self):
-        from scripts.update_agentorch import entry
-        import sqlite3
+    def test_updater_refuses_a_local_project_with_retirement_guidance(self):
+        """Retired assertion map (AC-4).
 
-        # Flat install: run the historical bare command from the project root,
-        # which is also where scripts/orchestrator.py lives.
+        Replaced: the updater generated `orchestrator.py task add/ready/dispatch`
+        next steps for a local project and this test executed them against the
+        real scheduler (flat and isolated roots).
+
+        New: the update entry no longer generates any local payload. It returns
+        `STOPPED_INVALID_EDITION` with the shared Release v2.0.0 / migration /
+        rollback guidance, writes nothing, and does not even read a release
+        source. The scheduler-side refusal of the retired commands is already
+        pinned by the scheduler, batch and isolated-layout suites.
+        """
+        from scripts.update_agentorch import entry
+        from scripts.update_agentorch import sources as update_sources
+
         flat = self.tmp / 'flat'
         (flat / 'scripts').mkdir(parents=True)
         shutil.copyfile(ROOT / 'scripts' / 'orchestrator.py',
@@ -6271,47 +6286,35 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         (flat / 'docs').mkdir()
         (flat / 'docs' / 'PROJECT.md').write_text(
             '# Project\n\n- `edition`: `local`\n', encoding='utf-8')
-        # Retired expectation: these generated steps used to register and
-        # dispatch a real task. The scheduler is gone, so each step must now be
-        # refused with the Release v2.0.0 / migration guidance and write nothing.
-        # This test stays because the update entry still emits the sequence
-        # (`tests/test_update_entry.py` is outside the #280 path list); it pins
-        # the refusal until that entry is retired too.
-        import shlex
-        import subprocess
-        flat_steps = entry._local_next_steps('flat')
-        self.assertTrue(flat_steps)
-        self.assertTrue(all('--layout' not in step for step in flat_steps))
-        for step in flat_steps:
-            argv = shlex.split(step)
-            if argv[:2] != [sys.executable, 'scripts/orchestrator.py'] and \
-                    argv[:2] != ['python', 'scripts/orchestrator.py']:
-                continue
-            proc = subprocess.run(argv, cwd=str(flat), capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 1, f'{step}\n{proc.stdout}{proc.stderr}')
-            self.assertIn('v2.0.0', proc.stderr)
+
+        class NoFetch(update_sources.GitHubReleaseSource):
+            def fetch_count_sentinel(self):  # pragma: no cover - never called
+                return None
+
+        payload = entry.prepare_update(flat, '更新 AgentOrch', mode='PLAN',
+                                       source=NoFetch(), now=None)
+        self.assertEqual(payload['status'], 'STOPPED_INVALID_EDITION')
+        self.assertIn('retired', payload['message'])
+        self.assertIn('v2.0.0', payload['message'])
+        self.assertIn('kit/orchestration.md section 6', payload['message'])
+        self.assertIsNone(payload['delivery'])
+        self.assertIsNone(payload['engine_report'])
         self.assertFalse((flat / '.orchestration').exists())
         self.assertFalse((flat / '.local' / 'orchestration').exists())
+        self.assertFalse(hasattr(entry, '_local_next_steps'))
+        self.assertFalse(hasattr(entry, '_local_delivery'))
 
-        # Isolated install: the managed block documents the host root as the
-        # working directory and agentorch/scripts/orchestrator.py --layout
-        # isolated as the command. The generated sequence starts with the
-        # idempotent `init`, then registers, readies and dispatches the task.
+        # The isolated layout refuses identically: the decision does not depend
+        # on where the kit is installed. The project config lives at the host
+        # root, next to the managed AGENTS.md block.
         agentorch = self._complete_tree()
-        (agentorch / 'docs').mkdir()
-        (agentorch / 'docs' / 'PROJECT.md').write_text(
+        (self.host / 'docs').mkdir(parents=True, exist_ok=True)
+        (self.host / 'docs' / 'PROJECT.md').write_text(
             '# Project\n\n- `edition`: `local`\n', encoding='utf-8')
-        isolated_steps = entry._local_next_steps('isolated')
-        self.assertTrue(isolated_steps)
-        for step in isolated_steps:
-            argv = shlex.split(step)
-            if argv[:2] != [sys.executable, 'agentorch/scripts/orchestrator.py'] and \
-                    argv[:2] != ['python', 'agentorch/scripts/orchestrator.py']:
-                continue
-            self.assertEqual(argv[2:4], ['--layout', 'isolated'], step)
-            proc = subprocess.run(argv, cwd=str(self.host), capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 1, f'{step}\n{proc.stdout}{proc.stderr}')
-            self.assertIn('v2.0.0', proc.stderr)
+        isolated = entry.prepare_update(self.host, '更新 AgentOrch', mode='PLAN',
+                                        source=NoFetch(), now=None)
+        self.assertEqual(isolated['status'], 'STOPPED_INVALID_EDITION')
+        self.assertIn('v2.0.0', isolated['message'])
         self.assertFalse((agentorch / '.local' / 'orchestration').exists())
         self.assertFalse((self.host / '.orchestration').exists())
 
