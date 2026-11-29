@@ -310,8 +310,9 @@ def prepare_update(project, request, *, mode='PLAN', source=None, edition=None,
                    supported_formats=None, isolation=True, now=None):
     """Route one message, inspect the project, run the engine, shape the carrier.
 
-    The function performs no carrier write: ``local`` returns a task packet and
-    ``github`` returns Issue / Draft PR payloads. Use the returned ``status`` to
+    The function performs no carrier write: ``github`` returns Issue / Draft PR
+    payloads, while a retired ``local`` project stops with
+    ``STOPPED_INVALID_EDITION`` and no delivery. Use the returned ``status`` to
     decide whether to continue; ``NOT_UPDATE`` and ``NEEDS_CLARIFICATION`` mean
     no engine call happened.
 
