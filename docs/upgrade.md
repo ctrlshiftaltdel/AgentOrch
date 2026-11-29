@@ -894,4 +894,4 @@ APPLY 后的可核对事实：
   3. **初始化计划**：`python scripts/orchestrator.py init-plan` 退出码 0；`docs/PLAN.md` 已存在时 `kept unchanged`。
   4. **数据回归**：`python scripts/validate_kit.py` 退出码 0（`tree mode downstream`，131 required）；`docs/PROJECT.md`、`docs/PLAN.md`、`LOCAL-NOTES.md` 的 SHA256 与备份逐字节一致；确认新树无 `.orchestration/`。
 - **回退**：迁移后要回到旧行为，只能整体回到已发布的 `AgentOrch-2.0.0.zip` 并用该版本恢复任务库。主线不提供 `github` → `local` 同步回退，也不把 Issue / PR 状态导回 SQLite。
-- **未验证 / 限制**：候选尚未发布，上述升级拒绝与迁移使用内存 Release 记录 + 本地候选字节，不是 HTTPS 客户端到真实 `v3.0.0` Release 的端到端；候选在提交 head 上的 `build_release.py` 自检因 `tests/test_release_drift.py` 的版本断言（硬编码 `2.0.0`）阻塞，需授权同步后才能构建正式候选包。详见 `release/README.md` §5.1.7。
+- **未验证 / 限制**：候选尚未发布，上述升级拒绝与迁移使用内存 Release 记录 + 本地候选字节，不是 HTTPS 客户端到真实 `v3.0.0` Release 的端到端。候选包已在候选 head 上用 `scripts/build_release.py --release-version 3.0.0` 构建并通过自检 a–m（926,180 bytes，SHA256 `e94d04b5…b198`），`tests/test_release_drift.py` 的版本断言已按 Master 授权同步；AC-4 的正式发布仍待所有者按 #192 授权。详见 `release/README.md` §5.1.7。

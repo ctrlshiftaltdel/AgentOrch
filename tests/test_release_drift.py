@@ -301,7 +301,7 @@ class VersionConsistencyTests(unittest.TestCase):
     major.minor equals MANIFEST.json's format_version, which every published
     client still applies) and the explicit compatibility matrix of the current
     updater. A MAJOR release can keep the Format while the old rule still
-    rejects it, so both rules need positive and negative assertions: a `v2.0.0`
+    rejects it, so both rules need positive and negative assertions: a `v3.0.0`
     tag with Format `1.7` must fail the old rule and pass only the declared
     matrix, while a `v1.6` tag with a `1.5` Format version stays an
     UNSAFE_PACKAGE under the old rule.
@@ -323,14 +323,14 @@ class VersionConsistencyTests(unittest.TestCase):
     def test_release_tag_matches_the_format_version(self):
         release = self.release_version()
         _, format_version = drift.read_version(ROOT)
-        self.assertEqual(release, '2.0.0')
+        self.assertEqual(release, '3.0.0')
         self.assertEqual(format_version, '1.7')
-        # A MAJOR release number is not the Format contract: the current v2.0.0
-        # tag deliberately does NOT satisfy the historical rule, so the published
-        # v1.7.0 client fails closed instead of installing a package whose
-        # semantics it does not know. Both spellings of the tag must fail.
+        # A MAJOR release number is not the Format contract: the current v3.0.0
+        # candidate tag deliberately does NOT satisfy the historical rule, so the
+        # published v1.7.0 client fails closed instead of installing a package
+        # whose semantics it does not know. Both spellings of the tag must fail.
         self.assertFalse(self.versions.tag_matches_format(f'v{release}', format_version))
-        self.assertFalse(self.versions.tag_matches_format('v2.0', format_version))
+        self.assertFalse(self.versions.tag_matches_format('v3.0', format_version))
         # The historical rule keeps accepting every tag whose major.minor equals
         # the Format; the 1.7 patch tags still match Format 1.7.
         self.assertTrue(self.versions.tag_matches_format('v1.7', format_version))
@@ -348,7 +348,7 @@ class VersionConsistencyTests(unittest.TestCase):
         self.assertFalse(self.versions.tag_matches_format('v1.6.2', format_version))
         self.assertFalse(self.versions.tag_matches_format('v1.6.3', format_version))
         self.assertFalse(self.versions.tag_matches_format('v1.5', '1.6'))
-        # The current updater accepts v2.0.0 through its explicit matrix, which
+        # The current updater accepts v3.0.0 through its explicit matrix, which
         # is keyed on the package's Format, not on the release number: no matrix
         # and a matrix missing 1.7 must fail closed.
         declared = self.versions.format_compatibility(
@@ -362,14 +362,14 @@ class VersionConsistencyTests(unittest.TestCase):
         missing_format = self.versions.format_compatibility(
             f'v{release}', '1.6', self.versions.DECLARED_SUPPORTED_FORMATS)
         self.assertFalse(missing_format.accepted)
-        # A package that declares Format 2.0 is accepted by the *historical*
-        # rule instead, because tag 2.0 equals Format 2.0; the matrix plays no
+        # A package that declares Format 3.0 is accepted by the *historical*
+        # rule instead, because tag 3.0 equals Format 3.0; the matrix plays no
         # part. Keeping this assertion makes the two rules explicitly distinct
         # rather than implying the matrix gates every non-1.7 Format.
-        format_2 = self.versions.format_compatibility(
-            f'v{release}', '2.0', self.versions.DECLARED_SUPPORTED_FORMATS)
-        self.assertTrue(format_2.accepted)
-        self.assertEqual(format_2.rule, self.versions.RULE_TAG_MATCHES_FORMAT)
+        format_3 = self.versions.format_compatibility(
+            f'v{release}', '3.0', self.versions.DECLARED_SUPPORTED_FORMATS)
+        self.assertTrue(format_3.accepted)
+        self.assertEqual(format_3.rule, self.versions.RULE_TAG_MATCHES_FORMAT)
         # The published bridge (v1.7.1) also matches under the historical rule,
         # which is what makes the two-step upgrade path through it possible.
         self.assertTrue(self.versions.format_compatibility(

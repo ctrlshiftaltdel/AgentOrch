@@ -254,11 +254,11 @@
 - **包内文件集合 132 个（131 `REQUIRED` + `MANIFEST.json`）**：相对 v2.0.0 的 131 个（130 + 1）新增 3 个随包文件（`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`templates/batch-delivery.md`，2.0.0 之后合入主线），删除 2 个（`editions/local/master.md`、`editions/local/execution.md`）；`schema_version` 1 与 `format_version` 1.7 不变，`kit/orchestration.md` 仍在包内，发行包仍不含任何 `docs/` 文件。
 - **候选验证状态（2026-11-29）**：
   - 隔离安装（仓库外干净样本，`edition: github`、无 SQLite 库）：`init-plan` 退出码 0；`validate_kit.py` 退出码 0（`tree mode downstream`，131 required）；`task add` 退出码 1 并给出 Issue / `ORCH-TASK-REGISTRY` / PR 指引、不创建 `.orchestration/`；`backup` 退出码 1（缺库拒绝，不 `init`）；最小批次计划 `batch_delivery.py check` 退出码 0（`edition: github; project_paths: known`）。
-  - **构建自检在提交候选上被阻塞**：`scripts/build_release.py --release-version 3.0.0` 的包内自检 (d) 失败，唯一失败点为 `tests/test_release_drift.py::VersionConsistencyTests::test_release_tag_matches_the_format_version`：该测试把 `Release version` 硬编码为 `2.0.0`，并用 `format_compatibility(v<release>, '2.0', …)` 断言历史规则的“大版本等于 Format”分支。升到 `3.0.0` 必须把这两处同步为 `3.0.0` / `3.0`（与 §5.1.6 记录的同名同步同类，不删断言、不降强度）。该文件在 `tests/`，属于本任务允许路径之外，**未获授权，因此未改动**。
-  - 为完成 AC-2 / AC-3 的隔离实测，只在**仓库外**临时副本里做了上述同步并成功构建（自检 a–m 全过）：`AgentOrch-3.0.0.zip` 926,185 bytes，SHA256 `59b35d830a467288789363ccb5fe29bf6ada21507abb9d5456194622cc280f73`。该产物是 **provisional drill artifact**，不是本候选的发行资产；它包含尚未授权的测试同步，**不得**作为发布依据，授权后在候选 head 上重建的 SHA 会不同。
-  - 未执行：提交候选上的 `build_release.py` 成功构建、全量 `unittest`、发布。全量回归因同一条断言在提交候选上必然失败，记为 `BLOCKED`，不写成 `NOT_RUN` 掩饰。
-- **未验证 / 已知限制**：真实 v3.0.0 Release 不存在，AC-3 的升级拒绝与人工迁移使用内存 Release 记录 + 本地候选字节，不是 HTTPS 客户端到真实 Release 的端到端；回退演练只覆盖“拒绝后项目树不变 + 备份后重新安装”路径，未覆盖真实下游的跨平台 / 并发竞态。
-- 发布需覆盖：`VERSION.md`、`release/README.md`、`docs/upgrade.md`、`docs/README.md`、`docs/implementation-plan.md`，并由 Master 决定是否授权同步 `tests/test_release_drift.py` 的版本断言。
+  - **构建与自检（候选 head，2026-11-29）**：`tests/test_release_drift.py` 的版本断言已按 Master 范围扩展授权（Issue #281 评论「Master 范围扩展授权」）同步——`Release version` 断言改为 `3.0.0`、历史规则分支的 Format 改为 `3.0`、相邻注释改为候选口径；正负向断言成对保留（历史规则拒绝 + 显式矩阵通过、无矩阵拒绝、矩阵缺 1.7 拒绝），未删用例、未降强度。`python scripts/build_release.py --release-version 3.0.0 --output-dir <仓库外>` 退出码 0，自检 a–m 全过、无跳过项：`AgentOrch-3.0.0.zip` 926,180 bytes，SHA256 `e94d04b5082a2bc10ee94a8b74c70b43d9cd409cd99e79e871d067c4f6f3b198`。该值只由随包字节决定，任何随包文件变化都会使它失效并必须重算。
+  - 验证退出码：`python -m unittest tests.test_release_drift -v` 0（65 tests）；全量 `python -m unittest discover -s tests` 0（2473 tests，35 skipped）；`python scripts/validate_kit.py` 0；`python scripts/run_delivery_scenarios.py --json` 0（71/71）。
+  - 早先的 926,185 bytes / `59b35d83…0f73` 是在仓库外临时副本上（未同步测试断言）得到的 drill artifact，已作废，**不是**候选资产；以本节的 926,180 bytes / `e94d04b5…b198` 为准。
+- **未验证 / 已知限制**：真实 v3.0.0 Release 不存在，AC-3 的升级拒绝与人工迁移使用内存 Release 记录 + 候选包字节（`e94d04b5…b198`），不是 HTTPS 客户端到真实 Release 的端到端；回退演练只覆盖“拒绝后项目树不变 + 备份后重新安装”路径，未覆盖真实下游的跨平台 / 并发竞态。
+- 发布需覆盖：`VERSION.md`、`release/README.md`、`docs/upgrade.md`、`docs/README.md`、`docs/implementation-plan.md`、`tests/test_release_drift.py`（已获授权并同步）；发布（AC-4）仍待所有者按 #192 单独授权。
 - 历史 `v2.0.0`、`v1.7.1`、`v1.7.0` 及其资产保留原样，不删除、不覆盖、不改写。
 
 ### 5.2 Format version 变更
@@ -266,7 +266,7 @@
 - **1.6.1 / 1.6.2 / 1.6.3 是补丁发行，不属于 Format 变更**：Format 仍为 `1.6`，见 5.1.1 / 5.1.2 / 5.1.3；本节只记录真正的格式版本升级。其中 1.6.3 在 Format 1.6 内新增了 `REQUIRED` 文件（见 5.1.3），但包格式、`MANIFEST.json` schema 与 `format_version` 未变，仍不是 Format 变更。
 
 - **2.0.0 是 Release 的 MAJOR，不是 Format 变更**：`Format version` 保持 `1.7`，只升 `Release version`；包内文件集合与 v1.7.1 相同（131 个 = 130 `REQUIRED` + `MANIFEST.json`），`MANIFEST.json` schema 与 `format_version` 不变。Release 号与 Format 解耦后，`v2.0.0` + `1.7` 不被历史 `VERSION_MATCH` 接受，在版本匹配层只能由声明支持 Format `1.7` 的新更新器通过；破坏性变化与旧客户端迁移见 5.1.6。
-- **候选 3.0.0 同样是 Release 的 MAJOR，不是 Format 变更**：`Format version` 保持 `1.7`，包内集合 132 个（131 `REQUIRED` + `MANIFEST.json`），相对 v2.0.0 新增 3 个批次工具文件、删除 2 个 `editions/local/` 文件；`MANIFEST.json` schema 与 `format_version` 不变。破坏性变化、`VERSION_MATCH` 实测与阻塞项见 5.1.7。
+- **候选 3.0.0 同样是 Release 的 MAJOR，不是 Format 变更**：`Format version` 保持 `1.7`，包内集合 132 个（131 `REQUIRED` + `MANIFEST.json`），相对 v2.0.0 新增 3 个批次工具文件、删除 2 个 `editions/local/` 文件；`MANIFEST.json` schema 与 `format_version` 不变。破坏性变化、`VERSION_MATCH` 实测与构建记录见 5.1.7。
 
 > **2026-11-16 后续 HEAD 注记（不是新的已发布记录）**：2.0.0 之后新增 3 个随包文件（`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`templates/batch-delivery.md`），`editions/local/` 的 2 个文件随 local 退场移除，当前 `REQUIRED` 为 131 个，候选 3.0.0 的包内集合为 131 + `MANIFEST.json`。`tests/test_batch_delivery.py` 与 `tests/test_delivery_risk.py` 仍为仓库专属，不随包发布；`Format version` 未变，尚未发布新 Release。
 
