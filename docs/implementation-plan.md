@@ -13,6 +13,7 @@
 | [#179](https://github.com/ctrlshiftaltdel/AgentOrch/issues/179) | **后续，真实运行时待验证**：实际权限拒绝与上下文隔离链路仍需真实证据；夹具或只读交接不能证明实机能力。历史 PR [#231](https://github.com/ctrlshiftaltdel/AgentOrch/pull/231) 已关闭，不表示该链路已交付。 |
 | [#181](https://github.com/ctrlshiftaltdel/AgentOrch/issues/181) 与 [DSH](https://github.com/ctrlshiftaltdel/AgentOrch/issues/160) | **延期**：#181 在 #179 后再评估；该整链不阻塞 #230；[#163](https://github.com/ctrlshiftaltdel/AgentOrch/issues/163) 已重标 P2 / 延期，运行时仍阻塞且能力尚未实测，后续工作不得假定已就绪。历史设计及依赖见 [设计文档](design/deepseek-harness-agent-role-tools.md)。 |
 | [#154](https://github.com/ctrlshiftaltdel/AgentOrch/issues/154) | 历史文档一致性门任务已关闭；具体结论以任务记录为准，不列入当前优先队列。 |
+| [#281](https://github.com/ctrlshiftaltdel/AgentOrch/issues/281) | **DISPATCHED**：GitHub-only 大版本候选 `3.0.0`，Format 保持 `1.7`。`v2.0.0` 的资产、哈希与 local 调度已实测；隔离升级被 v2.0.0 更新器按上游删除拒绝并零写入；人工迁移与回退演练通过。候选包已在候选 head 构建并通过自检 a–m（926,180 bytes，SHA256 `e94d04b5…b198`）；`tests/test_release_drift.py` 的版本断言经 Master 授权同步，全量回归 2473 tests 0 失败；未打 tag、未建 Release。 |
 
 ## 契约冻结与 AC5 切片（#263）
 
@@ -36,6 +37,13 @@
 - 未完成项（因不在 #280 允许路径内而保留，需另立任务或扩范围）：
   - `docs/testing/delivery-regression-scenarios.md` 的场景表需随本地调度场景退役同步；
   - `docs/design/verification-planner-b-contract.md` 仍以 `editions/local/master.md` 作为冻结契约样例路径（仓库文档，不随包发布）。
+
+### 下一代发行（#281）
+
+- 版本判定：相对最新已发布 tag `v2.0.0`，`local` 退场属于 MAJOR（条目 / 配置 / 数据载体变化），候选为 `3.0.0`；`Format version` 保持 `1.7`。`tag_matches_format('v3.0.0','1.7')` 为假，带显式 `('1.7',)` 矩阵的更新器可在版本匹配层接受。
+- 旧版留存：`AgentOrch-2.0.0.zip`（837,787 bytes，SHA256 `dc1548af…fed2`）已下载并实算对照，隔离安装后 `init` / `task add` / `ready` / `dispatch` 均通过；该资产含 `editions/local/` 与 `kit/orchestration.md`，不含批次工具。
+- 升级 / 回退：v2.0.0 更新器对 3.0.0 的 PLAN / APPLY 均为 `STOPPED_CONFLICT`（`HD-09`，2 个 `UPSTREAM_REMOVAL`）且零写入；人工迁移按“备份项目自有文件 → 空目录解压新包 → 拷入项目自有文件 → `init-plan` → `validate_kit`”的干净安装路径实测通过（项目自有文件 SHA256 不变、无 `editions/local/`）；copy-over 到旧根不会删除旧包独有目录，`validate_kit` 会以退役目录报错退出 1。
+- 构建与回归：`tests/test_release_drift.py` 的版本断言经 Master 范围扩展授权同步为 `3.0.0` / `3.0`（正负向成对保留）；`build_release.py --release-version 3.0.0` 自检 a–m 全过，候选 `AgentOrch-3.0.0.zip` 926,180 bytes，SHA256 `e94d04b5082a2bc10ee94a8b74c70b43d9cd409cd99e79e871d067c4f6f3b198`；全量 2473 tests 0 失败（35 skipped）。AC-4 的 tag / Release 发布仍待所有者按 #192 单独授权。
 
 ## 边界与证据
 

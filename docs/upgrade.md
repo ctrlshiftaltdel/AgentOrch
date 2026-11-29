@@ -874,3 +874,25 @@ APPLY 后的可核对事实：
 - **单次回退**：升级到本主线后要回到旧行为，只能整体回退到 Release `v2.0.0`（重新安装该 Release 的发行包并按该版本手册恢复任务库）。主线不提供 `github` → `local` 的同步回退，也不把 Issue / PR 状态导回 SQLite。
 - **命令差异**：`init` / `init-plan` 只生成 `docs/PLAN.md`；`task add` / `ready` / `dispatch` / `status` / `workspace` / `amend` / `unlock` / `resources` / `renew` / `reclaim` / `reconcile` 一律拒绝执行并指向 Issue / PR。`backup` 的维护写入边界不变：只有在既有归档库存在时才写一致性副本，缺库拒绝且不 `init`；`config show`、`task list`、`task show` 保留为 GitHub-only 兼容的维护入口。
 - **不再适用**：本文第 3–7 节中针对 `local` 任务库的命令与退出码只在 `v2.0.0` 上有效，不得用它们验收当前主线。
+
+## 18. 迁移十一（候选 3.0.0）：GitHub-only MAJOR 与旧版留存
+
+- **状态：候选准备与隔离实测（Issue #281）；3.0.0 未发布。** 本节记录方向与实测结果，不表示 `v3.0.0` 标签、Release 或资产已存在。正式发布须按 #192 由项目所有者单独授权（AC-4）。
+- **级别**：相对最新已发布 tag `v2.0.0` 为 **MAJOR**，`Format version` 仍为 `1.7`。原因：`local` 底座已从主线与下一代安装包退场，`editions/local/` 不再随包，`edition: local` 在入口处失败关闭，`scripts/orchestrator.py` 不再创建或调度 SQLite 任务库。历史 `VERSION_MATCH` 规则拒绝 `v3.0.0` + Format `1.7`；带显式矩阵的新更新器可在版本匹配层接受它。
+- **旧 local 用户（二选一，与 §17 一致）**：
+  1. **固定 `v2.0.0`（推荐用于仍在运行的旧项目）**：留在已发布的 `AgentOrch-2.0.0.zip` 上，不升级本套件。2026-11-29 已用真实资产实测：`init` 创建 `.orchestration/state.sqlite3`、`task add` / `task ready` / `task dispatch` 均退出码 0 并取得路径锁，`task list` / `task show` 可读。该资产含 `editions/local/`、`kit/orchestration.md`，`MANIFEST.json` files 130、`format_version` 1.7；**不含** `scripts/batch_delivery.py` / `scripts/delivery_risk.py` / `templates/batch-delivery.md`。
+  2. **跟进主线**：按 [kit/orchestration.md 第 6 节](../kit/orchestration.md#6-底座切换与-local-退场) 做一次性、单向、禁止双写的 `local` → `github` 迁移，由项目所有者批准；旧库保持只读归档。
+- **v2.0.0 GitHub 项目 → 3.0.0 的自动更新会被拒绝（预期行为）**：用 v2.0.0 资产自带的更新引擎（`engine.__file__` 指向解压的 `AgentOrch-2.0.0/`），目标指向候选 3.0.0 包，2026-11-29 实测结果：
+  - 10 项包校验全部 `PASS`，其中 `VERSION_MATCH=PASS`（v2.0.0 更新器声明支持 Format `1.7`）；
+  - 分类计数 `UPSTREAM_UNCHANGED=41`、`ALREADY_CURRENT=91`、`PROJECT_OWNED=2`、`UNKNOWN_FILE=1`、**`UPSTREAM_REMOVAL=2`**（`editions/local/execution.md`、`editions/local/master.md`），冲突 / 重命名 / 危险包均为 0；
+  - `result=STOPPED_CONFLICT`，`HD-09`（保留旧文件或另立删除决定），`backup.required=false`、`rollback.result=NOT_NEEDED`；
+  - `PLAN` 与 `APPLY` 都是停止且零写入：项目内 134 个文件（排除 `.git`）前后 SHA256 完全一致、无增删，`editions/local/` 仍在，HEAD 不变。
+  - 这是 [更新安全](self-improvement/update-safety.md) §4「上游删除默认不删除」的预期行为，不是缺陷；不要用“先手动删掉 `editions/local/` 再升级”绕过（那会破坏项目自有文件的完整性证据）。
+- **人工迁移路径（实测演练）**：自动更新被拒后，按以下步骤迁移；2026-11-29 在仓库外隔离目录完整执行过一遍（命令与结果见 Issue #281 证据）：
+  1. **备份项目文件**：复制项目的 `docs/PROJECT.md`、`docs/PLAN.md`、项目自有代码与数据、`.git/` 到项目外目录；不复制 `.orchestration/`（它是旧版只读归档，另行保留）。
+  2. **干净安装新包**：新建一个空目录，把 `AgentOrch-3.0.0.zip` 解压到该目录，再把上一步备份的**项目自有文件**（`docs/PROJECT.md`、`docs/PLAN.md`、项目代码与数据、`.git/`）拷入同一个根。套件文件（`AGENTS.md`、`editions/`、`kit/`、`scripts/`、`templates/`、`tests/`、`MANIFEST.json`、`VERSION.md`）全部来自新包，旧套件的同名文件不要拷入。
+     - **不要把新包“覆盖”到旧项目根**：copy-over 只覆盖同名文件，不会删除旧包独有的目录；`editions/local/` 不在 v3.0.0 包内，覆盖后仍会留在树里，`validate_kit.py` 会以 `retired edition directory must be removed: editions/local` 退出 1。若确实要在旧根上覆盖安装，必须在该步显式删除 `editions/local/` 目录，并把它作为你自己的删除决定记录；本指南的实测路径是上面的干净安装，不需要这一步。
+  3. **初始化计划**：在安装根运行 `python scripts/orchestrator.py init-plan`，退出码 0；`docs/PLAN.md` 已存在时输出 `kept unchanged`。
+  4. **数据回归**：`python scripts/validate_kit.py` 退出码 0（`tree mode downstream`，131 required）；`docs/PROJECT.md`、`docs/PLAN.md` 与项目自有文件的 SHA256 与备份逐字节一致；确认安装根无 `.orchestration/`、无 `editions/local/`。
+- **回退**：迁移后要回到旧行为，只能整体回到已发布的 `AgentOrch-2.0.0.zip` 并用该版本恢复任务库。主线不提供 `github` → `local` 同步回退，也不把 Issue / PR 状态导回 SQLite。
+- **未验证 / 限制**：候选尚未发布，上述升级拒绝与迁移使用内存 Release 记录 + 本地候选字节，不是 HTTPS 客户端到真实 `v3.0.0` Release 的端到端。候选包已在候选 head 上用 `scripts/build_release.py --release-version 3.0.0` 构建并通过自检 a–m（926,180 bytes，SHA256 `e94d04b5…b198`），`tests/test_release_drift.py` 的版本断言已按 Master 授权同步；AC-4 的正式发布仍待所有者按 #192 授权。详见 `release/README.md` §5.1.7。
