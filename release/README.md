@@ -9,13 +9,13 @@
   - **正式 Release 资产**：`uv run python scripts/build_release.py --release-version 1.6` 产出 `release/AgentOrch-1.6.zip`，zip 顶层目录与资产 stem 一致，即 `AgentOrch-1.6/`。对应 Git tag 为 `v1.6`、资产名为 `AgentOrch-1.6.zip`。参数写 `1.6`，**不要写 `v1.6`**：`v1.6` 是 tag 名而不是资产名，带 `v` 前缀或预发布后缀会被构建直接拒绝。补丁发行把版本号写全：`--release-version 1.6.1` 产出 `AgentOrch-1.6.1.zip` / 顶层目录 `AgentOrch-1.6.1/`，tag 为 `v1.6.1`；补丁号只改变资产名与顶层目录，不改变 Format。
   - **日期构建（默认，保持不变）**：`uv run python scripts/build_release.py`（今天）或 `--date YYYYMMDD` 产出 `release/agentorch-{YYYYMMDD}.zip`，顶层目录 `agentorch-{YYYYMMDD}/`。CI 与 `docs/upgrade.md` 的基线重建继续用这个模式。
   - `--date` 与 `--release-version` **互斥**：同时给出即报错退出（`argparse` 退出码 2），不存在"谁覆盖谁"的隐含优先级；不带任何命名参数时仍按今天日期命名。
-- **发布名只决定资产名与顶层目录**：包内文件集合、`MANIFEST.json` schema 与 `format_version` 在两种模式下完全相同。**Release 版本号不是 Format 版本**：`Release 1.6` 发布时与 `Format version` 1.6 数值相同；已发布的 `Release 1.7.1` 与 `Format 1.7` 的 major.minor 相同，而候选 `Release 2.0.0`（准备中，**未发布**）与 `Format 1.7` 的 major.minor **不同**——因此历史 `VERSION_MATCH` 规则会拒绝 `v2.0.0` + `1.7`，只有带显式兼容矩阵的新更新器可通过 `VERSION_MATCH`（匹配通过不等于安装或升级成功，且本发没有已验证的旧客户端迁移路径）。两者仍是两条序列（发行号 vs 格式契约），`MANIFEST.json` 的 `format_version` 由 `VERSION.md` 的 `Format version:` 一行生成；两者的区别与当前发行记录见第 5 节。
+- **发布名只决定资产名与顶层目录**：包内文件集合、`MANIFEST.json` schema 与 `format_version` 在两种模式下完全相同。**Release 版本号不是 Format 版本**：`Release 1.6` 发布时与 `Format version` 1.6 数值相同；已发布的 `Release 1.7.1` 与 `Format 1.7` 的 major.minor 相同；已发布的 `Release 2.0.0` 与候选 `Release 3.0.0`（准备中，**未发布**）都与 `Format 1.7` 的 major.minor **不同**——因此历史 `VERSION_MATCH` 规则会拒绝 `v2.0.0` / `v3.0.0` + `1.7`，只有带显式兼容矩阵的新更新器可通过 `VERSION_MATCH`（匹配通过不等于安装或升级成功；v2.0.0 更新器对 v3.0.0 的实测停止与零写入见 §5.1.7）。两者仍是两条序列（发行号 vs 格式契约），`MANIFEST.json` 的 `format_version` 由 `VERSION.md` 的 `Format version:` 一行生成；两者的区别与当前发行记录见第 5 节。
 - 产物不纳入 git：`.gitignore` 忽略 `release/*.zip`；仓库只保留流程文档、构建脚本与本标准；历史版本记录由 GitHub Releases 承担。`release/README.md` 不入忽略范围。**已发布的历史资产（如 `agentorch-20261023.zip`）不删除、不覆盖、不改写**；新 Release 用新的资产名。
 - 产物可随时重建：运行 `uv run python scripts/build_release.py`（默认输出到 `release/`），或按上面的正式 Release 命令指定 `--release-version`。构建是**可复现**的：同一仓库状态下（同一命名模式与同一 top dir），包内文件集合、各文件内容与 zip 的校验和均一致（归档时间戳使用固定值），因此 zip 的校验和可被任何人重建复核。可复现性不依赖检出行尾：构建时文本文件按 LF 归一后打包、二进制文件原样打包（仓库以 `.gitattributes` 统一 LF），故任何检出（含 Windows 上 `core.autocrlf=true`）重建都得到同一校验和。
 
 ## 2. 包内容规范
 
-- 只含通用可复用产出；不得包含本仓库特有的演进决策、任务记录或个人环境信息。**1.7.1 桥接发行与候选 2.0.0 都不打包任何 `docs/` 文件**：核心契约 `kit/orchestration.md` 随包分发，`build_release.py` 的 `PACKAGE_DOC_PATHS` 是空集合，其余 `docs/` 路径一律拒绝。暂不改到 `docs/orchestration.md` 是兼容约束，不是遗漏：已发布的 v1.7.0 更新器把 `docs/` 当项目自有路径，拒绝写入，且目标包缺少 `kit/orchestration.md` 会被判为 `UPSTREAM_REMOVAL` 并停止（见 §5.1.5）。
+- 只含通用可复用产出；不得包含本仓库特有的演进决策、任务记录或个人环境信息。**1.7.1 桥接发行、2.0.0 与候选 3.0.0 都不打包任何 `docs/` 文件**：核心契约 `kit/orchestration.md` 随包分发，`build_release.py` 的 `PACKAGE_DOC_PATHS` 是空集合，其余 `docs/` 路径一律拒绝。暂不改到 `docs/orchestration.md` 是兼容约束，不是遗漏：已发布的 v1.7.0 更新器把 `docs/` 当项目自有路径，拒绝写入，且目标包缺少 `kit/orchestration.md` 会被判为 `UPSTREAM_REMOVAL` 并停止（见 §5.1.5）。
 - 包内文件集合 == `scripts/validate_kit.py` 中的 `REQUIRED` 列表 **+ 构建时生成的 `MANIFEST.json`**（数量与名称都一致，即 `len(REQUIRED) + 1` 个文件）。`REQUIRED` 是分发内容的唯一来源，构建脚本直接解析它，不再维护第二份清单；`MANIFEST.json` 是唯一不来自 `REQUIRED` 的成员。
 - **规则一致性由检查保证**：`REQUIRED` 中的 `docs/` 路径必须全部在白名单 `PACKAGE_DOC_PATHS` 内，白名单只能列 `docs/` 文件，`scripts/build_release.py` 与 `.orchestration` / `release` / `.worktrees` / `.workbuddy` 必须列为禁止项；`scripts/validate_kit.py` 的文档一致性门禁逐条核对，本文件也必须记录这三条规则（`REQUIRED`、`PACKAGE_DOC_PATHS`、`MANIFEST.json`），口径见 `docs/testing/document-consistency-gates.md` §6（仓库文档，不随包发布）。上游设计、架构与归档文档因此不会被自动塞进发行包。
 - **`MANIFEST.json`（机器可读清单）**：由 `scripts/check_drift.py` 生成，构建脚本导入该模块而不另写一份规则，因此分类只有一处实现。字段固定为：
@@ -211,9 +211,9 @@
   - 这段记录绑定本任务最终 head；head 变化后必须在新 head 上重新构建、重新取证。
 - 历史 `v1.7.0` 及其资产保留原样，不删除、不覆盖、不改写。
 
-### 5.1.6 发行记录：Release 2.0.0（MAJOR 候选，准备中，未发布）
+### 5.1.6 发行记录：Release 2.0.0（MAJOR，已发布）
 
-- **状态：候选，准备中，未发布。** 没有 tag、没有 GitHub Release、没有上传任何资产；本节记录候选范围、构建与兼容性检查，不是发布事实。最终发布由 Master 按第 4 节执行并在发布后重新取证。
+- **状态：已发布（2026-11-15）。** tag `v2.0.0` → `feb84b141855ace58a3ff609c3d5d7dea5de6db3`（`targetCommitish`，GitHub API 查询），[Release v2.0.0](https://github.com/ctrlshiftaltdel/AgentOrch/releases/tag/v2.0.0) 非 draft、非 prerelease，唯一资产 `AgentOrch-2.0.0.zip` 837,787 bytes，API `assets[].digest` 为 `sha256:dc1548af0435d13ba9e834a2507941c538c3411caca13f9963c819df6607fed2`。下列候选范围文字保留发布前口径；末尾追加 2026-11-29 的发布后复核。
 - 级别与目标：项目所有者于 2026-11-15 明确选择 **MAJOR `v2.0.0`**，`Release version` 定为 `2.0.0`，`Format version` 仍为 `1.7`。版本基准是最新已发布 tag `v1.7.1`（`git tag --sort=-v:refname` 与 `gh release list` 的首项），与本候选准备前的 `VERSION.md`（`Release version: 1.7.1`）一致，满足 §5.3 的基准一致性检查。
 - **版本匹配规则（本机真实执行，仅纯函数层面）**：历史规则 `tag_matches_format('v2.0.0', '1.7')` 为 **`False`**（tag 的 major.minor 不再等于 Format），`v2.0` 同样为 `False`。当前更新器通过显式矩阵接受它：`versions.format_compatibility('v2.0.0', '1.7', DECLARED_SUPPORTED_FORMATS)` 返回 `accepted=True`、`rule='declared_supported_format'`；`DECLARED_SUPPORTED_FORMATS` 当前为 `('1.7',)`。不带矩阵时 `format_compatibility('v2.0.0', '1.7')` 返回 `accepted=False`；矩阵不含目标 Format（例如包声明 `1.6`）时也不接受。据此：**已发布的 v1.7.0 更新器（只有历史规则）拒绝 `v2.0.0` + Format `1.7`**；**已发布的 v1.7.1 更新器（带桥接矩阵）可通过 `VERSION_MATCH`**。两者都只是入口判定，不证明安装或升级成功。
 - **`VERSION_MATCH` 通过不等于升级已成功**：以上只覆盖 tag / Format 的入口判定，不证明包校验、逐文件分类、备份、写入或升级成功，也不证明本候选可以安装。真实 `v1.7.1 → 2.0.0` 下载与升级为 **`NOT_RUN`**；`gh release create` 未执行。
@@ -223,7 +223,8 @@
   - **新增输入要求（调用方不兼容）**：`scripts/self_improvement/orchestration.py` 的 `restore_state()` 现在要求 state 带完整 40 位 `base_sha`，而 v1.7.1 接受不含该字段的 state。按 v1.7.1 形状构造 state 的调用方会在 `restore_state()` 得到 `state.base_sha` 错误，`run_loop()` 直接以 `BLOCKED`（`state could not be restored from real facts`）返回，不再进入扫描 / 规划。同一处还要求 `state.task`（如给出）必须是映射；v1.7.1 完全忽略该字段。`planning.py` 新增的 `repo_root` / `required_base_sha` / `required_head_sha` 都是带默认值的关键字参数，按位置传参的旧调用不会因签名失败。
   - **行为收缩**：v1.7.1 在「lesson 合格 + 任务包完整 + 依赖已验证 + 无高风险表面」时可给出 `READY` 并交给 carrier（当时是 dry-run 记录）；本候选的风险判定不返回 `LOW`，`READY` 分支保留但不可达，提案停在 `BLOCKED` / `NEEDS_EVIDENCE`，或有证据 / 声明的高风险线索时进入 `NEEDS_HUMAN_DECISION`。
   - 包内文件集合、`MANIFEST.json` schema 与 `format_version` 不变只说明**格式**没变，不能推出公开行为兼容，因此不能用「文件集合未变」降级分类。
-- **发布状态：级别由 Owner 定为 MAJOR `v2.0.0`；本轮只准备候选，不宣称已发行、不宣称可安装。** 实际发布仍须 Master 按第 4 节执行，并在发布说明中写明旧客户端**没有已验证的迁移路径**、`VERSION_MATCH` 通过不等于升级成功，以及所有未验证项。
+- **发布状态：已按 MAJOR `v2.0.0` 发布。** 发布说明记录旧客户端没有已验证的自动迁移路径；本节保留候选期的分类依据与构建值，未重跑分发前的完整验证。
+- **发布后复核（2026-11-29，Issue #281）：** 用 `gh release download v2.0.0` 下载真实资产，实算 SHA256 `dc1548af…fed2`、字节数 837,787，与 API `assets[].digest` / `size` 一致；在仓库外隔离目录解压后用该版本自带入口实测：`scripts/orchestrator.py init` 退出码 0（创建 `.orchestration/state.sqlite3`），`task add` / `task ready` / `task dispatch` 退出码 0（T-1 进入 `DISPATCHED` 并取得 `VERSION.md` 路径锁），`task list` / `task show` 退出码 0。该资产含 `editions/local/{master,execution}.md` 与 `kit/orchestration.md`，`MANIFEST.json` files 130、`format_version` 1.7；**不含** `scripts/batch_delivery.py` / `scripts/delivery_risk.py` / `templates/batch-delivery.md`（批次工具在 2.0.0 之后才加入主线，未进入该 Release）。因此 v2.0.0 是“旧 local 用户可固定继续使用”的实测版本，能力范围以该资产为准。
 - 随包的实质性变更（11 个文件，只改内容）：
   - `scripts/self_improvement/planning.py`：风险判定改为**仓库自身 Git 证据**。`base_sha` / `head_sha` 只作定位符并与 Git 交叉核对，**调用方 diff、SHA 字符串、评审结论或授权字段都不再是证据**；空提交范围不能证明目标、允许路径范围或授权，因此**没有自动 LOW 判定**。首个 Git 命令前对仓库配置做 fail-closed 预检：`filter.<driver>.clean` / `.process`、`include` / `includeIf`、已初始化 submodule / 嵌套仓库中的可执行配置、promisor / 部分克隆远端、`ext::` 传输与 HTTP alternates 一律拒绝；replace refs、diff 隐藏配置、`core.fsmonitor` 与 hooks 通过覆盖禁用，并设 `GIT_NO_LAZY_FETCH=1`。隐藏索引位（assume-unchanged / skip-worktree）、允许路径下的 ignored 文件、二进制 / 改名 / 复制 / 类型变化 / 符号链接 / submodule / 删除、脏或未跟踪工作区都会阻断。新增公开辅助 `recheck_git_evidence()`，在登记前重读并比对快照。
   - `scripts/self_improvement/planning.py` 的高风险识别：固定路径表 + 有限关键词 / 文件名正则；权威路径上的权限 / 安全 / 破坏性变更 → `NEEDS_HUMAN_DECISION`（`HD-05`，schema 走 `HD-13`）；普通文档里只提到权限的措辞保持 `NEEDS_EVIDENCE`；无法识别的变更**不当作安全**。
@@ -238,20 +239,36 @@
   - `scripts/autonomous_delivery.py`、`scripts/opencode_probe.py`、`tests/test_autonomous_delivery.py`、`tests/test_opencode_probe.py` 是**仓库专用的准备型切片，不在 `REQUIRED`，不随包发布**；它们也不提供自动合并闭环，不能写成已发布的完整闭环。
 - 构建：`python3 scripts/build_release.py --release-version 2.0.0 --output-dir /tmp/opencode/release-2.0.0-review2-20261115-m1`（Linux x86_64 / CPython 3.13.5），自检 a–l 全过、无跳过项，输出 `131` 个文件：`AgentOrch-2.0.0.zip` 837,787 bytes，SHA256 `dc1548af0435d13ba9e834a2507941c538c3411caca13f9963c819df6607fed2`。该值来自复审修复后的单次构建，只由随包字节决定；任何随包文件（含 `VERSION.md`）变化都会使它失效并必须重算。候选产物写在仓库外唯一的新目录，没有覆盖任何既有文件或历史资产。
 - **仍未验证 / 已知限制（不得写成已验证）**：
-  - 没有已发布的 `v2.0.0` 资产，因此“从 GitHub 下载真实 `v2.0.0` 并升级”为 `NOT_RUN`，`gh release create` 也未执行；本候选没有重跑 v1.7.1 的隔离升级夹具（升级引擎自 v1.7.1 未改动，`scripts/update_agentorch/` 不在本候选的随包变更里）。`v1.7.0 → v1.7.1 → v2.0.0` 的两步路径同样未执行。
+  - 已发布后的真实 `v1.7.1 → 2.0.0` 下载与自动升级仍为 `NOT_RUN`（本次复核只覆盖资产下载、哈希对照与 v2.0.0 资产自身的隔离安装 / local 调度，不用它证明跨版本升级）；`gh release create` 由 Master 在发布时执行，本任务未重新执行。
   - 包内自检只在本机 Linux x86_64 / CPython 3.13.5 上执行；PR 上的三平台 CI 由 Master 另行取证，Windows / macOS 与大小写不敏感文件系统为 `UNKNOWN`。
   - 自我完善闭环的 Git 证据路径由合成 / 一次性仓库的随包测试覆盖，不代表在真实下游项目、真实载体或真实 OpenCode 会话上验证过。
   - 没有用按 v1.7.1 形状（缺 `base_sha`，或 `task` 不是映射）构造的 state 跑过随包循环；本候选没有兼容层，也没有面向下游的迁移说明，该不兼容项的实际影响面为 `UNKNOWN`。
   - `§5.1.5` 记录的“登记路径读取的属性未证明”这一限制在本发同样成立。
 - 历史 `v1.7.1`、`v1.7.0` 及其资产保留原样，不删除、不覆盖、不改写。
 
+### 5.1.7 发行记录：Release 3.0.0（MAJOR 候选，准备中，未发布）
+
+- **状态：候选，准备中，未发布。** 没有 tag、没有 GitHub Release、没有上传任何资产；AC-4 的正式发布须按 #192 规则由项目所有者单独授权，本记录不是发布事实。
+- **版本判定（按 §5.3，基准为最新已发布 tag `v2.0.0`）**：`Release version` 由 `2.0.0` 升为 **`3.0.0`**，`Format version` 保持 **`1.7`**。依据：自 `v2.0.0` 以来主线移除了 `local` 底座（Issue #280）——`scripts/orchestrator.py` 不再调度任何底座，`scripts/batch_delivery.py` 只实现 `github` 批次，发行清单删除 `editions/local/`，`edition: local` 在入口处失败关闭。对既有 local 安装而言，套件入口、配置与数据载体同时变化，属于 MAJOR 级破坏性变更；文件集合收缩本身不构成 Format 变更（包布局、`MANIFEST.json` schema 与 `format_version` 仍为 1.7）。
+- **`VERSION_MATCH` 关系**：`tag_matches_format('v3.0.0', '1.7')` 为假，历史规则会拒绝；带显式矩阵、声明支持 Format `1.7` 的更新器（含已发布的 v2.0.0，其 `DECLARED_SUPPORTED_FORMATS = ('1.7',)`）可在版本匹配层接受它。匹配通过不等于升级成功：实测 v2.0.0 更新器对 v3.0.0 的 PLAN / APPLY 都停在 `STOPPED_CONFLICT`（`HD-09`，2 个 `UPSTREAM_REMOVAL`），零写入并保留项目数据，见 `docs/upgrade.md` 第 18 节。
+- **包内文件集合 132 个（131 `REQUIRED` + `MANIFEST.json`）**：相对 v2.0.0 的 131 个（130 + 1）新增 3 个随包文件（`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`templates/batch-delivery.md`，2.0.0 之后合入主线），删除 2 个（`editions/local/master.md`、`editions/local/execution.md`）；`schema_version` 1 与 `format_version` 1.7 不变，`kit/orchestration.md` 仍在包内，发行包仍不含任何 `docs/` 文件。
+- **候选验证状态（2026-11-29）**：
+  - 隔离安装（仓库外干净样本，`edition: github`、无 SQLite 库）：`init-plan` 退出码 0；`validate_kit.py` 退出码 0（`tree mode downstream`，131 required）；`task add` 退出码 1 并给出 Issue / `ORCH-TASK-REGISTRY` / PR 指引、不创建 `.orchestration/`；`backup` 退出码 1（缺库拒绝，不 `init`）；最小批次计划 `batch_delivery.py check` 退出码 0（`edition: github; project_paths: known`）。
+  - **构建自检在提交候选上被阻塞**：`scripts/build_release.py --release-version 3.0.0` 的包内自检 (d) 失败，唯一失败点为 `tests/test_release_drift.py::VersionConsistencyTests::test_release_tag_matches_the_format_version`：该测试把 `Release version` 硬编码为 `2.0.0`，并用 `format_compatibility(v<release>, '2.0', …)` 断言历史规则的“大版本等于 Format”分支。升到 `3.0.0` 必须把这两处同步为 `3.0.0` / `3.0`（与 §5.1.6 记录的同名同步同类，不删断言、不降强度）。该文件在 `tests/`，属于本任务允许路径之外，**未获授权，因此未改动**。
+  - 为完成 AC-2 / AC-3 的隔离实测，只在**仓库外**临时副本里做了上述同步并成功构建（自检 a–m 全过）：`AgentOrch-3.0.0.zip` 926,185 bytes，SHA256 `59b35d830a467288789363ccb5fe29bf6ada21507abb9d5456194622cc280f73`。该产物是 **provisional drill artifact**，不是本候选的发行资产；它包含尚未授权的测试同步，**不得**作为发布依据，授权后在候选 head 上重建的 SHA 会不同。
+  - 未执行：提交候选上的 `build_release.py` 成功构建、全量 `unittest`、发布。全量回归因同一条断言在提交候选上必然失败，记为 `BLOCKED`，不写成 `NOT_RUN` 掩饰。
+- **未验证 / 已知限制**：真实 v3.0.0 Release 不存在，AC-3 的升级拒绝与人工迁移使用内存 Release 记录 + 本地候选字节，不是 HTTPS 客户端到真实 Release 的端到端；回退演练只覆盖“拒绝后项目树不变 + 备份后重新安装”路径，未覆盖真实下游的跨平台 / 并发竞态。
+- 发布需覆盖：`VERSION.md`、`release/README.md`、`docs/upgrade.md`、`docs/README.md`、`docs/implementation-plan.md`，并由 Master 决定是否授权同步 `tests/test_release_drift.py` 的版本断言。
+- 历史 `v2.0.0`、`v1.7.1`、`v1.7.0` 及其资产保留原样，不删除、不覆盖、不改写。
+
 ### 5.2 Format version 变更
 
 - **1.6.1 / 1.6.2 / 1.6.3 是补丁发行，不属于 Format 变更**：Format 仍为 `1.6`，见 5.1.1 / 5.1.2 / 5.1.3；本节只记录真正的格式版本升级。其中 1.6.3 在 Format 1.6 内新增了 `REQUIRED` 文件（见 5.1.3），但包格式、`MANIFEST.json` schema 与 `format_version` 未变，仍不是 Format 变更。
 
-- **2.0.0 候选（准备中，未发布）是 Release 的 MAJOR，但不是 Format 变更**：`Format version` 保持 `1.7`，只升 `Release version`；包内文件集合仍为 131 个（130 `REQUIRED` + `MANIFEST.json`），`MANIFEST.json` schema 与 `format_version` 不变。Release 号与 Format 解耦后，`v2.0.0` + `1.7` 不被历史 `VERSION_MATCH` 接受，在版本匹配层只能由声明支持 Format `1.7` 的新更新器通过；破坏性变化与旧客户端迁移见 5.1.6。
+- **2.0.0 是 Release 的 MAJOR，不是 Format 变更**：`Format version` 保持 `1.7`，只升 `Release version`；包内文件集合与 v1.7.1 相同（131 个 = 130 `REQUIRED` + `MANIFEST.json`），`MANIFEST.json` schema 与 `format_version` 不变。Release 号与 Format 解耦后，`v2.0.0` + `1.7` 不被历史 `VERSION_MATCH` 接受，在版本匹配层只能由声明支持 Format `1.7` 的新更新器通过；破坏性变化与旧客户端迁移见 5.1.6。
+- **候选 3.0.0 同样是 Release 的 MAJOR，不是 Format 变更**：`Format version` 保持 `1.7`，包内集合 132 个（131 `REQUIRED` + `MANIFEST.json`），相对 v2.0.0 新增 3 个批次工具文件、删除 2 个 `editions/local/` 文件；`MANIFEST.json` schema 与 `format_version` 不变。破坏性变化、`VERSION_MATCH` 实测与阻塞项见 5.1.7。
 
-> **2026-11-16 后续 HEAD 注记（不是新的已发布记录）**：2.0.0 之后新增 3 个随包文件（`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`templates/batch-delivery.md`），当前 `REQUIRED` 为 133 个，下一次构建的包内集合为 133 + `MANIFEST.json`。`tests/test_batch_delivery.py` 与 `tests/test_delivery_risk.py` 仍为仓库专属，不随包发布；`Format version` 未变，尚未发布新 Release。
+> **2026-11-16 后续 HEAD 注记（不是新的已发布记录）**：2.0.0 之后新增 3 个随包文件（`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`templates/batch-delivery.md`），`editions/local/` 的 2 个文件随 local 退场移除，当前 `REQUIRED` 为 131 个，候选 3.0.0 的包内集合为 131 + `MANIFEST.json`。`tests/test_batch_delivery.py` 与 `tests/test_delivery_risk.py` 仍为仓库专属，不随包发布；`Format version` 未变，尚未发布新 Release。
 
 - **1.7.1 是 Format 1.7 内的桥接 / 补丁发行，不属于 Format 变更**：`Format version` 保持 `1.7`，只升 `Release version`；包内文件集合从 118 个（117 `REQUIRED` + `MANIFEST.json`）变为 131 个（130 + 1），新增文件与桥接修复见 5.1.5。包格式、`MANIFEST.json` schema 与 `format_version` 不变。
 
