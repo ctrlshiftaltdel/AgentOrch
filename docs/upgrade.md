@@ -889,9 +889,10 @@ APPLY 后的可核对事实：
   - `PLAN` 与 `APPLY` 都是停止且零写入：项目内 134 个文件（排除 `.git`）前后 SHA256 完全一致、无增删，`editions/local/` 仍在，HEAD 不变。
   - 这是 [更新安全](self-improvement/update-safety.md) §4「上游删除默认不删除」的预期行为，不是缺陷；不要用“先手动删掉 `editions/local/` 再升级”绕过（那会破坏项目自有文件的完整性证据）。
 - **人工迁移路径（实测演练）**：自动更新被拒后，按以下步骤迁移；2026-11-29 在仓库外隔离目录完整执行过一遍（命令与结果见 Issue #281 证据）：
-  1. **备份项目文件**：复制项目的 `docs/PROJECT.md`、`docs/PLAN.md`、项目自有文件与 `.git` 到项目外目录；不复制 `.orchestration/` 到新树（它是旧版只读归档，另行保留）。
-  2. **新包重新安装**：解压 `AgentOrch-3.0.0.zip`，把顶层目录内容覆盖到项目根；旧版套件文件（含 `editions/local/`）由这次替换消失，项目自有文件不被覆盖。
-  3. **初始化计划**：`python scripts/orchestrator.py init-plan` 退出码 0；`docs/PLAN.md` 已存在时 `kept unchanged`。
-  4. **数据回归**：`python scripts/validate_kit.py` 退出码 0（`tree mode downstream`，131 required）；`docs/PROJECT.md`、`docs/PLAN.md`、`LOCAL-NOTES.md` 的 SHA256 与备份逐字节一致；确认新树无 `.orchestration/`。
+  1. **备份项目文件**：复制项目的 `docs/PROJECT.md`、`docs/PLAN.md`、项目自有代码与数据、`.git/` 到项目外目录；不复制 `.orchestration/`（它是旧版只读归档，另行保留）。
+  2. **干净安装新包**：新建一个空目录，把 `AgentOrch-3.0.0.zip` 解压到该目录，再把上一步备份的**项目自有文件**（`docs/PROJECT.md`、`docs/PLAN.md`、项目代码与数据、`.git/`）拷入同一个根。套件文件（`AGENTS.md`、`editions/`、`kit/`、`scripts/`、`templates/`、`tests/`、`MANIFEST.json`、`VERSION.md`）全部来自新包，旧套件的同名文件不要拷入。
+     - **不要把新包“覆盖”到旧项目根**：copy-over 只覆盖同名文件，不会删除旧包独有的目录；`editions/local/` 不在 v3.0.0 包内，覆盖后仍会留在树里，`validate_kit.py` 会以 `retired edition directory must be removed: editions/local` 退出 1。若确实要在旧根上覆盖安装，必须在该步显式删除 `editions/local/` 目录，并把它作为你自己的删除决定记录；本指南的实测路径是上面的干净安装，不需要这一步。
+  3. **初始化计划**：在安装根运行 `python scripts/orchestrator.py init-plan`，退出码 0；`docs/PLAN.md` 已存在时输出 `kept unchanged`。
+  4. **数据回归**：`python scripts/validate_kit.py` 退出码 0（`tree mode downstream`，131 required）；`docs/PROJECT.md`、`docs/PLAN.md` 与项目自有文件的 SHA256 与备份逐字节一致；确认安装根无 `.orchestration/`、无 `editions/local/`。
 - **回退**：迁移后要回到旧行为，只能整体回到已发布的 `AgentOrch-2.0.0.zip` 并用该版本恢复任务库。主线不提供 `github` → `local` 同步回退，也不把 Issue / PR 状态导回 SQLite。
 - **未验证 / 限制**：候选尚未发布，上述升级拒绝与迁移使用内存 Release 记录 + 本地候选字节，不是 HTTPS 客户端到真实 `v3.0.0` Release 的端到端。候选包已在候选 head 上用 `scripts/build_release.py --release-version 3.0.0` 构建并通过自检 a–m（926,180 bytes，SHA256 `e94d04b5…b198`），`tests/test_release_drift.py` 的版本断言已按 Master 授权同步；AC-4 的正式发布仍待所有者按 #192 授权。详见 `release/README.md` §5.1.7。

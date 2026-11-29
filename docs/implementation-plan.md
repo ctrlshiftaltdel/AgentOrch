@@ -42,7 +42,7 @@
 
 - 版本判定：相对最新已发布 tag `v2.0.0`，`local` 退场属于 MAJOR（条目 / 配置 / 数据载体变化），候选为 `3.0.0`；`Format version` 保持 `1.7`。`tag_matches_format('v3.0.0','1.7')` 为假，带显式 `('1.7',)` 矩阵的更新器可在版本匹配层接受。
 - 旧版留存：`AgentOrch-2.0.0.zip`（837,787 bytes，SHA256 `dc1548af…fed2`）已下载并实算对照，隔离安装后 `init` / `task add` / `ready` / `dispatch` 均通过；该资产含 `editions/local/` 与 `kit/orchestration.md`，不含批次工具。
-- 升级 / 回退：v2.0.0 更新器对 3.0.0 的 PLAN / APPLY 均为 `STOPPED_CONFLICT`（`HD-09`，2 个 `UPSTREAM_REMOVAL`）且零写入；备份 → 新包覆盖 → `init-plan` → `validate_kit` 的人工路径实测通过，项目自有文件 SHA256 不变。
+- 升级 / 回退：v2.0.0 更新器对 3.0.0 的 PLAN / APPLY 均为 `STOPPED_CONFLICT`（`HD-09`，2 个 `UPSTREAM_REMOVAL`）且零写入；人工迁移按“备份项目自有文件 → 空目录解压新包 → 拷入项目自有文件 → `init-plan` → `validate_kit`”的干净安装路径实测通过（项目自有文件 SHA256 不变、无 `editions/local/`）；copy-over 到旧根不会删除旧包独有目录，`validate_kit` 会以退役目录报错退出 1。
 - 构建与回归：`tests/test_release_drift.py` 的版本断言经 Master 范围扩展授权同步为 `3.0.0` / `3.0`（正负向成对保留）；`build_release.py --release-version 3.0.0` 自检 a–m 全过，候选 `AgentOrch-3.0.0.zip` 926,180 bytes，SHA256 `e94d04b5082a2bc10ee94a8b74c70b43d9cd409cd99e79e871d067c4f6f3b198`；全量 2473 tests 0 失败（35 skipped）。AC-4 的 tag / Release 发布仍待所有者按 #192 单独授权。
 
 ## 边界与证据
