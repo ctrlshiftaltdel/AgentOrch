@@ -86,8 +86,8 @@ class DependencyTests(unittest.TestCase):
                               f'{path.name}:{number}: unexpected scheduler reference')
 
     def test_entry_does_not_import_the_task_state_machine(self):
-        # The entry prints task-registration commands for the local carrier, but
-        # it must never import or drive the scheduler itself.
+        # The entry never imports or drives the scheduler. The retired local
+        # payload (task packet / next steps) is gone with the local edition.
         self.assertFalse(imports_scheduler(ENTRY))
 
     def test_no_third_party_requirement_files_are_added(self):

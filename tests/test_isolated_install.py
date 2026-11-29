@@ -774,9 +774,14 @@ class IsolatedInstallTest(unittest.TestCase):
                                           env=dict(os.environ, PYTHONPATH=str(path)),
                                           capture_output=True, text=True)
                 expected, actual = run(baseline_root), run(ROOT)
+                # `--edition` intentionally lost `local` with the edition
+                # retirement (#280), so argparse prints a smaller choice list in
+                # the usage line. Everything else stays byte-identical.
+                expected_stdout = expected.stdout.replace('{local,github}', '{github}')
+                expected_stderr = expected.stderr.replace('{local,github}', '{github}')
                 self.assertEqual(actual.returncode, expected.returncode)
-                self.assertEqual(actual.stdout, expected.stdout)
-                self.assertEqual(actual.stderr, expected.stderr)
+                self.assertEqual(actual.stdout, expected_stdout)
+                self.assertEqual(actual.stderr, expected_stderr)
 
     def test_empty_rollback_never_installs_in_real_cli(self):
         import subprocess
@@ -1435,7 +1440,10 @@ pathlib.Path.iterdir = injected
 sys.argv = [script]
 runpy.run_path(script, run_name='__main__')
 '''
-        for edition in ('local', 'github'):
+        # Only `github` ships; `editions/local/` is gone from REQUIRED, so the
+        # synthetic tree cannot contain it. The injection still proves the
+        # enumeration failure is reported and sanitized.
+        for edition in ('github',):
             directory = agentorch / 'editions' / edition
             def check(proc, number):
                 output = proc.stdout + proc.stderr
@@ -4759,7 +4767,10 @@ runpy.run_path(script,run_name='__main__')
                     if resolved == host_agents:
                         host_agents_hits += 1
                 checked += 1
-        self.assertGreaterEqual(checked, 40,
+        # 40 was the floor before `editions/local/` was retired; those two
+        # documents and the links to them are gone, so the floor tracks the
+        # smaller corpus while every resolved target is still asserted below.
+        self.assertGreaterEqual(checked, 35,
                                 'too few relative targets were resolved to be meaningful; '
                                 f'reference definitions found: {references}')
         self.assertGreaterEqual(host_agents_hits, 3,
@@ -4773,8 +4784,7 @@ runpy.run_path(script,run_name='__main__')
         self.assertIn('../../AGENTS.md', core)
         self.assertEqual((agentorch / 'kit' / '../../AGENTS.md').resolve(), host_agents)
         self.assertTrue(host_agents.is_file())
-        for rel in ('editions/local/master.md', 'editions/github/master.md',
-                    'templates/runtime-capability.md'):
+        for rel in ('editions/github/master.md', 'templates/runtime-capability.md'):
             path = agentorch / rel
             inline, definitions = markdown_relative_targets(path.read_text(encoding='utf-8'))
             self.assertTrue(
@@ -6206,13 +6216,18 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         self.assertIn('--layout isolated', block)
         self.assertIn('agentorch/scripts/orchestrator.py', block)
         self.assertIn('agentorch/.local/orchestration/', block)
-        manual = (ROOT / 'editions' / 'local' / 'master.md').read_text(encoding='utf-8')
+        # The shipped manual is the github one; the retired local manuals are
+        # gone. It must still name the isolated layout and the state directory
+        # that only legacy archive maintenance uses.
+        manual = (ROOT / 'editions' / 'github' / 'master.md').read_text(encoding='utf-8')
         self.assertIn('--layout isolated', manual)
         self.assertIn('agentorch/.local/orchestration/', manual)
         # Flat installs keep the historical bare command.
-        self.assertIn('python scripts/orchestrator.py init', manual)
-        execution = (ROOT / 'editions' / 'local' / 'execution.md').read_text(encoding='utf-8')
-        self.assertIn('--layout isolated', execution)
+        self.assertIn('python scripts/orchestrator.py init-plan', manual)
+        execution = (ROOT / 'editions' / 'github' / 'execution.md').read_text(encoding='utf-8')
+        # The execution prompt points at the master manual for layout details
+        # instead of repeating the isolated command itself.
+        self.assertIn('editions/github/master.md', execution)
         project = (ROOT / 'templates' / 'project.md').read_text(encoding='utf-8')
         self.assertIn('agentorch/.local', project)
 
@@ -6248,12 +6263,22 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         self.assertTrue(commands, steps)
         return commands
 
-    def test_updater_local_next_steps_run_from_the_documented_root(self):
-        from scripts.update_agentorch import entry
-        import sqlite3
+    def test_updater_refuses_a_local_project_with_retirement_guidance(self):
+        """Retired assertion map (AC-4).
 
-        # Flat install: run the historical bare command from the project root,
-        # which is also where scripts/orchestrator.py lives.
+        Replaced: the updater generated `orchestrator.py task add/ready/dispatch`
+        next steps for a local project and this test executed them against the
+        real scheduler (flat and isolated roots).
+
+        New: the update entry no longer generates any local payload. It returns
+        `STOPPED_INVALID_EDITION` with the shared Release v2.0.0 / migration /
+        rollback guidance, writes nothing, and does not even read a release
+        source. The scheduler-side refusal of the retired commands is already
+        pinned by the scheduler, batch and isolated-layout suites.
+        """
+        from scripts.update_agentorch import entry
+        from scripts.update_agentorch import sources as update_sources
+
         flat = self.tmp / 'flat'
         (flat / 'scripts').mkdir(parents=True)
         shutil.copyfile(ROOT / 'scripts' / 'orchestrator.py',
@@ -6261,65 +6286,55 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         (flat / 'docs').mkdir()
         (flat / 'docs' / 'PROJECT.md').write_text(
             '# Project\n\n- `edition`: `local`\n', encoding='utf-8')
-        flat_commands = self._run_generated_next_steps(
-            entry._local_next_steps('flat'), flat, 'TASK-153F')
-        self.assertTrue(flat_commands)
-        self.assertTrue(all('--layout' not in command for command in flat_commands))
-        flat_state = flat / '.orchestration'
-        self.assertTrue((flat_state / 'state.sqlite3').is_file())
+
+        class NoFetch(update_sources.GitHubReleaseSource):
+            def fetch_count_sentinel(self):  # pragma: no cover - never called
+                return None
+
+        payload = entry.prepare_update(flat, '更新 AgentOrch', mode='PLAN',
+                                       source=NoFetch(), now=None)
+        self.assertEqual(payload['status'], 'STOPPED_INVALID_EDITION')
+        self.assertIn('retired', payload['message'])
+        self.assertIn('v2.0.0', payload['message'])
+        self.assertIn('kit/orchestration.md section 6', payload['message'])
+        self.assertIsNone(payload['delivery'])
+        self.assertIsNone(payload['engine_report'])
+        self.assertFalse((flat / '.orchestration').exists())
         self.assertFalse((flat / '.local' / 'orchestration').exists())
-        con = sqlite3.connect(flat_state / 'state.sqlite3')
-        try:
-            self.assertEqual(
-                con.execute('SELECT status FROM tasks WHERE id=?',
-                            ('TASK-153F',)).fetchone()[0], 'DISPATCHED')
-            self.assertEqual(
-                [row[0] for row in con.execute(
-                    'SELECT path FROM locks WHERE task_id=?', ('TASK-153F',))],
-                ['src'])
-        finally:
-            con.close()
+        self.assertFalse(hasattr(entry, '_local_next_steps'))
+        self.assertFalse(hasattr(entry, '_local_delivery'))
 
-        # Isolated install: the managed block documents the host root as the
-        # working directory and agentorch/scripts/orchestrator.py --layout
-        # isolated as the command. The generated sequence starts with the
-        # idempotent `init`, then registers, readies and dispatches the task.
+        # The isolated layout refuses identically: the decision does not depend
+        # on where the kit is installed. The project config lives at the host
+        # root, next to the managed AGENTS.md block.
         agentorch = self._complete_tree()
-        (agentorch / 'docs').mkdir()
-        (agentorch / 'docs' / 'PROJECT.md').write_text(
+        (self.host / 'docs').mkdir(parents=True, exist_ok=True)
+        (self.host / 'docs' / 'PROJECT.md').write_text(
             '# Project\n\n- `edition`: `local`\n', encoding='utf-8')
-        isolated_commands = self._run_generated_next_steps(
-            entry._local_next_steps('isolated'), self.host, 'TASK-153E')
-        self.assertTrue(isolated_commands)
-        for command in isolated_commands:
-            self.assertEqual(command[1], 'agentorch/scripts/orchestrator.py', command)
-            self.assertEqual(command[2:4], ['--layout', 'isolated'], command)
-        state = agentorch / '.local' / 'orchestration'
-        self.assertTrue((state / 'state.sqlite3').is_file())
+        isolated = entry.prepare_update(self.host, '更新 AgentOrch', mode='PLAN',
+                                        source=NoFetch(), now=None)
+        self.assertEqual(isolated['status'], 'STOPPED_INVALID_EDITION')
+        self.assertIn('v2.0.0', isolated['message'])
+        self.assertFalse((agentorch / '.local' / 'orchestration').exists())
         self.assertFalse((self.host / '.orchestration').exists())
-        con = sqlite3.connect(state / 'state.sqlite3')
-        try:
-            self.assertEqual(
-                con.execute('SELECT status FROM tasks WHERE id=?',
-                            ('TASK-153E',)).fetchone()[0], 'DISPATCHED')
-            self.assertEqual(
-                [row[0] for row in con.execute(
-                    'SELECT path FROM locks WHERE task_id=?', ('TASK-153E',))],
-                ['src'])
-        finally:
-            con.close()
 
-    def test_documented_isolated_init_runs_and_lands_in_kit_local(self):
+    def test_documented_isolated_init_plan_lands_in_kit_docs(self):
+        """Retired: the isolated `init` used to create a task store.
+
+        New: the documented plan-only entry runs from the host root, seeds
+        `agentorch/docs/PLAN.md`, and creates no task state anywhere.
+        """
         import subprocess
         agentorch = self._complete_tree()
+        (agentorch / 'docs').mkdir(exist_ok=True)
+        (agentorch / 'docs' / 'PROJECT.md').write_text(
+            '# Project\n\n- `edition`: `github`\n', encoding='utf-8')
         documented = [sys.executable, 'agentorch/scripts/orchestrator.py',
-                      '--layout', 'isolated', 'init']
+                      '--layout', 'isolated', 'init-plan']
         proc = subprocess.run(documented, cwd=str(self.host), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        state = agentorch / '.local' / 'orchestration'
-        self.assertTrue((state / 'state.sqlite3').is_file())
-        self.assertTrue((state / 'config.json').is_file())
-        self.assertTrue((state / 'backups').is_dir())
+        self.assertTrue((agentorch / 'docs' / 'PLAN.md').is_file())
+        self.assertFalse((agentorch / '.local' / 'orchestration').exists())
         self.assertFalse((self.host / '.orchestration').exists())
         self.assertFalse((agentorch / '.orchestration').exists())
         bare = subprocess.run(
@@ -6357,13 +6372,16 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         flat = self.tmp / 'flat-root'
         (flat / 'docs').mkdir(parents=True)
         (flat / 'docs' / 'PROJECT.md').write_text(
-            '# Project\n\n- `edition`：`local`\n', encoding='utf-8')
+            '# Project\n\n- `edition`：`github`\n', encoding='utf-8')
+        (flat / 'templates').mkdir()
+        shutil.copyfile(ROOT / 'templates' / 'plan.md', flat / 'templates' / 'plan.md')
         proc = subprocess.run(
             [sys.executable, str(ROOT / 'scripts' / 'orchestrator.py'),
-             '--root', str(flat), 'init'],
+             '--root', str(flat), 'init-plan'],
             cwd=str(self.tmp), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertTrue((flat / '.orchestration' / 'state.sqlite3').is_file())
+        self.assertTrue((flat / 'docs' / 'PLAN.md').is_file())
+        self.assertFalse((flat / '.orchestration').exists())
         self.assertFalse((flat / '.local' / 'orchestration').exists())
 
 

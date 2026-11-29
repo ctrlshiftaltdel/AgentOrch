@@ -536,6 +536,13 @@ class WorkspaceTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def test_read_edition_accepts_both_colon_styles(self):
+        """Retired assertion map (AC-4).
+
+        Replaced: both ``- `edition`：…`` and ``- edition: …`` parsed `local`
+        as a legal edition. New: the parser still accepts both colon styles,
+        but `local` raises the shared retirement guidance and only `github`
+        parses.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             (project / 'docs').mkdir()
@@ -543,8 +550,14 @@ class CliTests(unittest.TestCase):
                 '- `edition`：`github`\n', encoding='utf-8')
             self.assertEqual(support.cli.read_edition(project), 'github')
             (project / 'docs' / 'PROJECT.md').write_text(
+                '- edition: `github`\n', encoding='utf-8')
+            self.assertEqual(support.cli.read_edition(project), 'github')
+            (project / 'docs' / 'PROJECT.md').write_text(
                 '- edition: local\n', encoding='utf-8')
-            self.assertEqual(support.cli.read_edition(project), 'local')
+            with self.assertRaises(ValueError) as caught:
+                support.cli.read_edition(project)
+            self.assertIn('retired', str(caught.exception))
+            self.assertIn('v2.0.0', str(caught.exception))
 
     def test_missing_or_invalid_edition_fails_closed(self):
         import contextlib
