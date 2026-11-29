@@ -2276,21 +2276,50 @@ class IsolatedSchedulerLayoutTests(unittest.TestCase):
         self.assertIn('agentorch', result.stderr)
 
     @staticmethod
-    def _mask_printed_root(output):
+    def _root_spellings(root):
+        """Every spelling the CLI may print for ``root`` on this platform.
+
+        Windows is the reason this is not a single string: ``tempfile`` can hand
+        out an 8.3 short path (``C:\\Users\\RUNNER~1\\...``) while the CLI prints
+        the long path it resolved (``C:\\Users\\runneradmin\\...``), and a
+        forward-slash variant appears in POSIX-style text. Replacing the longest
+        spellings first keeps a short spelling from eating a longer one's prefix.
+        """
+        variants = set()
+        root = Path(root)
+        for candidate in (root, root.resolve()):
+            text = str(candidate)
+            if text in ('', '.'):
+                continue
+            variants.update({text, text.replace('\\', '/')})
+        return sorted(variants, key=len, reverse=True)
+
+    @classmethod
+    def _mask_root_text(cls, text, root):
+        for spelling in cls._root_spellings(root):
+            text = text.replace(spelling, '<root>')
+        return text
+
+    @classmethod
+    def _mask_printed_root(cls, output, root=None):
         """Replace the root the CLI resolved with ``<root>``.
 
-        The two init runs live in different directories, so their output can
-        only be compared after masking each run's own root. The CLI resolves
-        ``--root``; that spelling is not guaranteed to equal ``str(root)`` on
-        Windows (case, extended-length prefix, 8.3 name), so the root is read
-        back from the registry path the CLI itself printed.
+        The two runs live in different directories, so their output can only be
+        compared after masking each run's own root. The CLI resolves ``--root``;
+        that spelling is not guaranteed to equal ``str(root)`` on Windows (case,
+        extended-length prefix, 8.3 short name). When the output carries the
+        registry marker the printed root is read back from it; the full spelling
+        set is applied in every case.
         """
         marker = 'Initialized local task registry: '
         for line in output.splitlines():
             if line.startswith(marker):
                 printed_root = Path(line[len(marker):]).parent.parent
                 if str(printed_root) not in ('', '.'):
-                    return output.replace(str(printed_root), '<root>')
+                    output = output.replace(str(printed_root), '<root>')
+                break
+        if root is not None:
+            output = cls._mask_root_text(output, root)
         return output
 
     def test_flat_cli_baseline_and_explicit_flat_override_are_unchanged(self):
@@ -2321,11 +2350,12 @@ class IsolatedSchedulerLayoutTests(unittest.TestCase):
             # Restored in review round 1: the printed output is compared too,
             # with the two deliberate variables (root spelling, backup timestamp)
             # masked. Only the retired `init` stdout is gone; the parity claim is
-            # kept as strong as before.
-            printed = self._mask_printed_root(result.stdout)
+            # kept as strong as before. The mask covers every spelling the root
+            # can appear as (raw, resolved, forward slashes), because the CI
+            # runner's temp path is an 8.3 short name while the CLI prints the
+            # long one.
+            printed = self._mask_printed_root(result.stdout, root)
             printed = printed.replace(created[0], 'state-<ts>.sqlite3')
-            printed = printed.replace(str(root), '<root>').replace(
-                str(root).replace('\\', '/'), '<root>')
             flats.append((layout, printed,
                           (root / '.orchestration' / 'config.json').read_bytes()))
         self.assertEqual(flats[0][0], flats[1][0])
