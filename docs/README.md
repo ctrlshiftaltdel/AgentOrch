@@ -315,7 +315,7 @@ Edit .orchestration/config.json to change retry_cap or local_dir; invalid values
 | --- | --- | --- | --- |
 | `init` / `init-plan` | 可用（只生成 `docs/PLAN.md`，不建任务库） | 拒绝，并给出固定 `v2.0.0` / 迁移指引 | 拒绝，并给出诊断与修复位置 |
 | `backup` | 可用；仅当归档库已存在时运行，缺库拒绝且不 `init` | 可用（维护既有归档，不调度） | 可用（维护既有归档，不调度） |
-| `config show` | 可用，退出码 0 | 打印 `edition = local` 并给出退场指引，退出码 1 | 打印诊断，退出码 1 |
+| `config show` | 可用，退出码 0 | stdout 仍打印运行参数并把 `edition` 显示为 `(invalid)`，stderr 打印 `ERROR:` + `local` 退场指引，退出码 1 | 打印诊断，退出码 1 |
 | `task list` / `task show` | 可用（只读归档；库不存在时报错） | 可用（只读归档，不调度） | 可用（只读归档，不调度） |
 | `task add` / `ready` / `dispatch` / `status` / `workspace` / `amend` / `unlock` | 拒绝，并给出 Issue / PR 指引 | 拒绝，并给出固定 `v2.0.0` / 迁移指引 | 拒绝，并给出实际值与修复位置 |
 | `task resources` / `renew` / `reclaim` / `reconcile` | 拒绝，并给出 Issue / PR 指引 | 拒绝，并给出固定 `v2.0.0` / 迁移指引 | 拒绝，并给出实际值与修复位置 |
@@ -455,8 +455,8 @@ uv run python scripts/report_metrics.py --gold-sample --since 2026-01-01 --until
 # 固定合成样本：成功 / 失败 / 取消 / 阻塞 / 重试 / 缺事件都覆盖
 uv run python scripts/report_metrics.py --gold-sample --since 2026-01-01 --until 2026-02-01
 
-# 显式事件样本（JSON）
-uv run python scripts/report_metrics.py --events path/to/events.json --json
+# 显式事件样本（JSON，作为位置参数传入）
+uv run python scripts/report_metrics.py path/to/events.json --json
 ```
 
 - **能力登记**按 [templates/runtime-capability.md](../templates/runtime-capability.md) 填写：运行时名称与精确版本、底座、执行模式、探测时间（UTC）、C1–C4 逐条结论、更细的边界（spawn 句柄、隔离、wait-collect、终局分类、取消、文件 / 命令 / CI 权限、工具与测试环境、证据、限制）。未探测、证据失效或运行时升级一律写 `UNKNOWN`，先降级再重测。**记录只说明观察到的事实，不授予权限，也不替代 G1–G6。**

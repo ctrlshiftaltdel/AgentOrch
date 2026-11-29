@@ -1302,6 +1302,22 @@ class GitHubBatchTests(BatchCase):
         self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
         self.assertEqual(len(self.gh_calls()), before)
 
+    def test_merge_requires_the_exact_authorization_text(self):
+        """Restored in review round 1.
+
+        The retired `test_local_merge_requires_exact_authorization` exercised the
+        shared, edition-neutral `_require_merge_authorization`. The same claim is
+        made here on the GitHub carrier before any push or merge happens.
+        """
+        plan = self.plan([self.task('T1', 'a.txt')])
+        rejected = self.finalize(plan, None, '--merge', '--authorization', 'not the AUTH text')
+        self.assertEqual(rejected.returncode, 2, rejected.stderr)
+        self.assertIn('--authorization must exactly equal', rejected.stderr)
+        missing = self.finalize(plan, None, '--merge')
+        self.assertEqual(missing.returncode, 2, missing.stderr)
+        self.assertIn('--authorization must exactly equal', missing.stderr)
+        self.assertEqual(self.gh_calls(), [])
+
     def test_github_without_issue_blocks_before_agents(self):
         plan = self.plan([self.task('T1', 'a.txt')])
         plan['batch']['issue'] = None

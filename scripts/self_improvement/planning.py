@@ -2050,7 +2050,11 @@ def _render_scenarios(proposal):
 
 
 def render_local_task_packet(proposal):
-    """Markdown in the shape of ``templates/task-packet.md`` (local carrier)."""
+    """Markdown in the shape of ``templates/task-packet.md``.
+
+    Kept for reading historical `local` proposals (Release `v2.0.0`); the
+    mainline only routes new proposals to the `github` carrier.
+    """
     lines = ['# Local Task Packet', '', FIELD_REFERENCE, UNTRUSTED_NOTICE, '',
              f"- **Task ID:** {proposal.get('task_id') or '(assigned by `scripts/orchestrator.py` at dispatch)'}",
              f"- **Title:** {proposal.get('title')}",

@@ -38,7 +38,7 @@
 
 ## Metric definitions
 
-Events come from the task carrier (`github`: the event names recorded in the Issue / PR timeline) or from an explicit event sample passed with `--events`. The retired `local` SQLite task library is historical only: it is readable on Release `v2.0.0`, not on this mainline. Only the events named here are read.
+Events come from the task carrier (`github`: the event names recorded in the Issue / PR timeline) or from an explicit JSON event sample passed as the positional `source` (`python scripts/report_metrics.py <events.json>`). The retired `local` SQLite task library is historical only: it is readable on Release `v2.0.0`, not on this mainline. Only the events named here are read.
 
 | ID | Metric | Unit | Start event | End event | Timezone | Exclusions | Missing handling | Sample / eligibility |
 |----|--------|------|-------------|-----------|------------|------------------|----------------------|

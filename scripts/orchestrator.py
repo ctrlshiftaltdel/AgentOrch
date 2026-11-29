@@ -1016,8 +1016,8 @@ def task_resources(root, args, state_root=None):
         edition=None                     # an unreadable edition must not hide the listing
     try:
         if edition=='local':
-            # Expiring is a state transition, not a release; only the local edition
-            # owns this database and may write it.
+            # Expiring is a state transition, not a release; only the legacy local
+            # archive path owns this database and may write it.
             con.execute('BEGIN IMMEDIATE'); expire_due_locks(con); con.execute('COMMIT')
         stamp=now()
         rows=con.execute("SELECT * FROM resource_locks WHERE state<>'RELEASED' ORDER BY resource_id, mode, task_id"

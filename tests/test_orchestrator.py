@@ -1028,8 +1028,12 @@ class PlanDocumentInitTests(unittest.TestCase):
         rc,out,err=self.run_init(); self.assertEqual(rc,0,err)
         self.assertEqual((self.root/'docs'/'PLAN.md').read_bytes(),sentinel)
         self.assertEqual((self.root/'docs'/'PLAN.md').read_bytes(),first)
-        # `init` is plan-only on this mainline: no task store must appear.
+        # `init` is plan-only on this mainline. The pre-#280 assertion "the
+        # runtime config is untouched" had no subject once init stopped writing
+        # it, so it is replaced by the stronger invariant: nothing at all is
+        # created under `.orchestration/` (no store, no config).
         self.assertFalse(orch.db_path(self.root).exists())
+        self.assertFalse((self.root / '.orchestration').exists())
 
     def test_legacy_root_plan_blocks_seeding_and_is_never_touched(self):
         # A root PLAN.md is the <=1.3 location. init must not move it, must not
@@ -1055,6 +1059,7 @@ class PlanDocumentInitTests(unittest.TestCase):
         self.assertFalse((self.root/'docs'/'PLAN.md').exists())   # no PLAN is fabricated
         self.assertIn('PLAN.md not created: template missing',out)
         self.assertFalse(orch.db_path(self.root).exists())
+        self.assertFalse((self.root / '.orchestration').exists())
 
     def test_unwritable_plan_is_an_error_not_a_silent_success(self):
         self.write_template(b'# Implementation Plan\n\ntemplate\n')
@@ -2048,6 +2053,24 @@ class TaskAddRepeatableOptionTests(unittest.TestCase):
         self.assertEqual(json.loads(self.row('TASK-9308')['resources_json']),
                          ['db:issue93/a:shared', 'db:issue93/b:exclusive'])
 
+    def test_invalid_resource_is_still_rejected(self):
+        # Restored in review round 1: this assertion never depended on the CLI
+        # carrier, so removing it with the retired class was unjustified.
+        code, out, err = self.add('TASK-9309', acceptance=['AC-1'],
+                                  resources=['db:issue93/a:shared', 'DB:Issue93/B:shared'])
+        self.assertEqual(code, 1)
+        self.assertIn('uppercase', err)
+        self.assertIsNone(self.row('TASK-9309'))
+
+    def test_empty_depends_and_resources_stay_empty(self):
+        # Restored in review round 1: an empty declaration must stay empty.
+        code, out, err = self.add('TASK-9310', acceptance=['AC-1'], depends=[],
+                                  resources=[])
+        self.assertEqual(code, 0, err)
+        row = self.row('TASK-9310')
+        self.assertEqual(json.loads(row['depends_json']), [])
+        self.assertEqual(json.loads(row['resources_json']), [])
+
 
 class IsolatedSchedulerLayoutTests(unittest.TestCase):
     """Issue #153: isolated root resolution, limited to the scheduler CLI.
@@ -2295,9 +2318,19 @@ class IsolatedSchedulerLayoutTests(unittest.TestCase):
             self.assertRegex(created[0], r'^state-\d{8}-\d{6}\.sqlite3$')
             layout = sorted(key.replace(created[0], 'state-<ts>.sqlite3')
                             for key in self.snapshot(root))
-            flats.append((layout, (root / '.orchestration' / 'config.json').read_bytes()))
+            # Restored in review round 1: the printed output is compared too,
+            # with the two deliberate variables (root spelling, backup timestamp)
+            # masked. Only the retired `init` stdout is gone; the parity claim is
+            # kept as strong as before.
+            printed = self._mask_printed_root(result.stdout)
+            printed = printed.replace(created[0], 'state-<ts>.sqlite3')
+            printed = printed.replace(str(root), '<root>').replace(
+                str(root).replace('\\', '/'), '<root>')
+            flats.append((layout, printed,
+                          (root / '.orchestration' / 'config.json').read_bytes()))
         self.assertEqual(flats[0][0], flats[1][0])
         self.assertEqual(flats[0][1], flats[1][1])
+        self.assertEqual(flats[0][2], flats[1][2])
         # An explicit flat override is the bounded compatibility exception for a
         # legacy flat checkout that happens to live under an ``agentorch`` path.
         legacy = Path(self.tmp.name) / 'legacy'

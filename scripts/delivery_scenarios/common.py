@@ -134,7 +134,7 @@ def _canonical(ctx):
 
 def _row(evidence_fields, *, ac, status='PASS', actual='2 checks passed', sha=HEAD_SHA,
          notes='(none)', method='`python -m unittest`', expected='the check passes',
-         environment='synthetic fixture, stdlib only, local edition',
+         environment='synthetic fixture, stdlib only, github edition',
          ref='synthetic fixture: scenario evidence log'):
     cells = {
         'ac_id': ac, 'method': method, 'expected': expected, 'actual': actual,

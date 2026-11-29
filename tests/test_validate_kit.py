@@ -74,7 +74,7 @@ class TaskPacketMatrixTests(unittest.TestCase):
             'expected': 'tests pass',
             'actual': actual,
             'status': status,
-            'environment': 'Linux, Python 3.12, local edition',
+            'environment': 'Linux, Python 3.12, github edition',
             'commit_sha': sha,
             'evidence_ref': ref,
             'notes': notes,
@@ -948,6 +948,40 @@ class TreeModeTests(unittest.TestCase):
             self.assertEqual(validate.tree_mode(root), validate.TREE_DOWNSTREAM)
             errors = validate.required_doc_errors(root)
             self.assertIn('missing required document: docs/PROJECT.md', errors)
+
+    def test_retired_local_edition_directory_is_rejected(self):
+        """The `editions/local` guard must fail closed on a real tree (F6).
+
+        The clean kit tree passes; adding the retired directory (empty, then with
+        a file inside) must fail with the guard message, so a release can never
+        silently carry a second, unsupported carrier.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_tree(Path(tmp), docs='downstream')
+            self.emit_manifest(root)
+            errors, _ = validate.validate_kit(root)
+            self.assertEqual([e for e in errors if 'editions/local' in e], [],
+                             'the clean tree tripped the retirement guard')
+            (root / 'editions' / 'local').mkdir()
+            errors, _ = validate.validate_kit(root)
+            self.assertTrue(any('retired edition directory must be removed: editions/local' in e
+                                for e in errors), errors)
+            (root / 'editions' / 'local' / 'master.md').write_text('# local\n', encoding='utf-8')
+            errors, _ = validate.validate_kit(root)
+        self.assertTrue(any('retired edition directory must be removed: editions/local' in e
+                            for e in errors), errors)
+
+    def test_shipped_github_edition_file_set_is_exact(self):
+        """A missing or unexpected file under `editions/github` is an error."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_tree(Path(tmp), docs='downstream')
+            self.emit_manifest(root)
+            self.assertEqual(validate.validate_kit(root)[0], [],
+                             'the pristine kit tree must validate cleanly')
+            (root / 'editions' / 'github' / 'stray.md').write_text('# stray\n', encoding='utf-8')
+            errors, _ = validate.validate_kit(root)
+        self.assertTrue(any('editions/github contains unexpected file: stray.md' in e
+                            for e in errors), errors)
 
     def test_only_the_contract_ships_from_docs(self):
         shipped = [rel for rel in validate.REQUIRED if 'docs' in Path(rel).parts]

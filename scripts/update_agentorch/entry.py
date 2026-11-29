@@ -179,7 +179,7 @@ def _suggested_branch(report, edition):
 
 
 def gates(environment, report, mode):
-    """The same gate record for both editions; only the carrier differs."""
+    """The edition-neutral gate record; the only supported carrier is `github`."""
     problems = report_module.validate_report(report)
     return {
         'edition': environment['edition'],
