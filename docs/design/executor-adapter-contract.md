@@ -124,7 +124,7 @@
 
 | 探测 | 命令形态 | 退出码 | 结论 |
 |---|---|---|---|
-| `.cmd` 垫片能否被直接 spawn | `subprocess.run([<zcode.cmd>, "--version"], shell=False)` | 0 | 直接启动成功，stdout 为 `0.18.0`。此前 Master 探测报告经垫片传含空格 prompt 被截断，故适配器不依赖该传参方式。 |
+| `.cmd` 垫片能否被直接 spawn | `subprocess.run([<zcode.cmd>, "--version"], shell=False)` | 0 | 直接启动成功，stdout 为 `0.18.0`。Master 首次探测经 cmd.exe 中转传参时 prompt 在首个空格处被截断，原因未定位（疑为 cmd.exe 的嵌套引号中转，而非垫片本身）；因此适配器不依赖中转传参，`.cmd` 垫片经 Python `subprocess` 传含空格 prompt 的可靠性仍未证实。 |
 | argv 是否能完整投递含空格 prompt | `subprocess.run([<node.exe>, <zcode.cjs>, "--json", "-p", "<probe prompt>", "--mode", "plan"], cwd=<空临时目录>, stdin=DEVNULL)` | 0 | `response` 完整复述 `PROBE_OK`；stdout 为单个 JSON 对象；`sessionId` 以 `sess_` 开头、`projection.status == "idle"`、`response` 为字符串。`--mode plan` 仅用于探测，适配器不传 `--mode`。 |
 | 零依赖与导入 | `python -m py_compile scripts/batch_delivery.py` | 0 | 仅标准库 + 同目录 `delivery_risk`。 |
 
@@ -323,7 +323,7 @@
 5. **通用命令审查**：不接受通用命令适配器作为 L1/L2 独立审查来源；必须改用 `opencode` 或 `attached`，否则阻塞。
 6. **未改变的门禁**：状态机、路径锁、资源锁、G1–G6、证据矩阵、CI 必需检查、L0/L3 规则均未改变。
 7. **`zcode` 只认 `idle`**：`projection.status` 的其它取值（含未来新增值）与缺失 `projection` 一律按失败处理；`response` 之外的顶层字段（`traceId`、`usage`、`eventCount` 等）不参与判定，也不作为证据。
-8. **`zcode` 的 argv 与垫片**：真实 CLI 对长 prompt 的 argv 长度上限未证实；Windows `.cmd` 垫片在 Python 3.13 上可直接 spawn（实测 `--version` 退出 0），但经垫片传含空格 prompt 的可靠性未证实，推荐用 `["<node.exe>", "<zcode.cjs>"]` 这类解释器前缀（见 2.3）。
+8. **`zcode` 的 argv 与垫片**：真实 CLI 对长 prompt 的 argv 长度上限未证实。Windows `.cmd` 垫片在 Python 3.13 上可直接 spawn（实测 `--version` 退出 0）；但 `.cmd` 垫片经 Python `subprocess` 传含空格 prompt 的可靠性仍未证实——Master 首次探测经 cmd.exe 中转传参时 prompt 在首个空格处被截断，原因未定位（疑为 cmd.exe 的嵌套引号中转，而非垫片本身）。直接以 argv 列表启动 `<node.exe> <zcode.cjs>` 已实测投递完整，推荐用这类解释器前缀（见 2.3）。
 9. **`zcode` 审查**：不接受 `zcode` 作为 L1/L2 独立审查来源；必须改用 `opencode` 或 `attached`，否则阻塞。
 
 ## 10. C1–C4 的消费方式
