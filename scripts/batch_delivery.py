@@ -134,7 +134,9 @@ VERDICT_KEYS = {'verdict', 'base', 'head', 'diff_sha256', 'risk', 'tasks',
 # ------------------------------------------------------------------ adapters
 # A plan may select one executor adapter. ``command`` means this tool spawns a
 # child process; ``attached`` means the host (Master) spawns the real agent and
-# hands the result back through the explicit ``attach`` command.
+# hands the result back through the explicit ``attach`` command. ``opencode``
+# and ``zcode`` are built-in ``command`` adapters (Issue #301); any other name
+# is a generic command adapter whose argv the plan supplies.
 TRANSPORTS = ('command', 'attached')
 HOST_TERMINALS = ('success', 'failure', 'cancelled', 'unknown')
 ADAPTER_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
@@ -575,6 +577,12 @@ def _parse_adapter(raw):
                                  'opencode adapter; BATCH_OPENCODE is its argv '
                                  'override')
             argv = None
+        elif name == 'zcode':
+            # The built-in zcode adapter treats ``command`` as an argv prefix:
+            # the adapter appends its own ``--json -p <prompt>``. Omitting the
+            # prefix means the ``zcode`` executable on PATH.
+            argv = (['zcode'] if command is None
+                    else _parse_argv_list(command, f'{what}.command'))
         else:
             argv = _parse_argv_list(command, f'{what}.command')
     else:
@@ -604,6 +612,10 @@ def _adapter_transport(plan):
 
 def _adapter_is_opencode(adapter):
     return adapter.get('transport') == 'command' and adapter.get('name') == 'opencode'
+
+
+def _adapter_is_zcode(adapter):
+    return adapter.get('transport') == 'command' and adapter.get('name') == 'zcode'
 
 
 def _strict_pairs(pairs):
@@ -2501,11 +2513,29 @@ def _require_adapter_ready(plan):
         return
     prefix = _adapter_command(adapter)
     executable = prefix[0]
-    if Path(executable).is_file() or shutil.which(executable):
-        return
-    raise InputError(
-        f'executor adapter {adapter["name"]!r} is not available: executable '
-        f'{executable!r} was not found; no dispatch or worktree write started')
+    direct = Path(executable)
+    resolved = direct if direct.is_file() else None
+    if resolved is None:
+        found = shutil.which(executable)
+        resolved = Path(found) if found else None
+    if resolved is None:
+        raise InputError(
+            f'executor adapter {adapter["name"]!r} is not available: executable '
+            f'{executable!r} was not found; no dispatch or worktree write started')
+    if (_adapter_is_zcode(adapter)
+            and resolved.suffix.lower() in ('.cmd', '.bat')):
+        # A Windows ``.cmd``/``.bat`` launcher proxies through cmd.exe, which
+        # passes only the first line of a multi-line argument. The generated
+        # prompt is multi-line, so such a launcher would silently execute a
+        # truncated prompt while the CLI still exits 0. Fail closed before any
+        # journal or worktree write instead.
+        raise InputError(
+            f'executor adapter {adapter["name"]!r} cannot use the launcher '
+            f'{str(resolved)!r}: a .cmd/.bat launcher proxies through cmd.exe, '
+            'which truncates a multi-line prompt to its first line. Use an '
+            'interpreter argv prefix instead, for example '
+            '["<node.exe>", "<zcode.cjs>"]. No dispatch or worktree write '
+            'started')
 
 
 def _pending_host(state):
@@ -2609,6 +2639,68 @@ def _classify_stream(returncode, output, *, session_prefix='ses_',
     if not terminal:
         return dict(unknown, detail='stream ended without a stop finish')
     return {'exit_code': returncode, 'session_id': session, 'text': ''.join(text),
+            'detail': 'ok'}
+
+
+def _reject_json_constant(value):
+    """Reject ``NaN`` / ``Infinity`` / ``-Infinity`` in a zcode result.
+
+    ``json`` accepts these non-standard constants by default; "exactly one
+    legal JSON object" must not.
+    """
+    raise ValueError(f'non-standard JSON constant {value}')
+
+
+def _classify_zcode_result(returncode, output):
+    """Accept only one complete ``zcode --json`` turn document.
+
+    ZCode CLI 0.18.0 prints a single JSON object after the whole turn (keys
+    ``sessionId``, ``response``, ``projection``, ...), not the OpenCode event
+    stream. This rule is deliberately independent of ``_classify_stream`` so
+    neither format leaks into the other adapter's gate. Everything that is not
+    a clean success returns ``exit_code=None`` / ``session_id=None`` with a
+    locatable ``detail``.
+    """
+    unknown = {'exit_code': None, 'session_id': None, 'text': '',
+               'detail': 'zcode did not return one complete result document'}
+    if returncode != 0:
+        return dict(unknown, detail=f'ZCode exit code {returncode}')
+    raw = (output or '').strip()
+    if not raw:
+        return dict(unknown, detail='ZCode produced no output')
+    try:
+        # raw_decode proves the document ends where the object ends; a plain
+        # json.loads accepts only a whole string, and a second document would
+        # otherwise read as a trailing-character error without a precise reason.
+        # NaN / Infinity are not legal JSON, and a pathologically nested
+        # document must fail closed instead of aborting the run.
+        data, end = json.JSONDecoder(
+            parse_constant=_reject_json_constant).raw_decode(raw)
+    except (ValueError, RecursionError):
+        return dict(unknown, detail='ZCode output is not a JSON document')
+    if raw[end:].strip():
+        return dict(unknown,
+                    detail='ZCode output has non-whitespace content after the '
+                           'JSON document')
+    if not isinstance(data, dict):
+        return dict(unknown,
+                    detail=f'ZCode output is a JSON {type(data).__name__}, not '
+                           'an object')
+    session = data.get('sessionId')
+    if not isinstance(session, str) or not session.strip():
+        return dict(unknown, detail='ZCode result has no usable string sessionId')
+    projection = data.get('projection')
+    if not isinstance(projection, dict):
+        return dict(unknown, detail='ZCode result has no projection object')
+    status = projection.get('status')
+    if status != 'idle':
+        return dict(unknown,
+                    detail=f'ZCode projection status is {status!r}, not idle; '
+                           'an unknown status is never a success')
+    text = data.get('response')
+    if not isinstance(text, str):
+        return dict(unknown, detail='ZCode result has no string response')
+    return {'exit_code': returncode, 'session_id': session, 'text': text,
             'detail': 'ok'}
 
 
@@ -2780,12 +2872,19 @@ def _agent(work, prompt, agent_name, timeout, *, title=None, on_spawn=None,
         # Generic command contract: the configured argv is started as-is, the
         # prompt arrives on stdin, and the role facts are passed in the
         # environment. stdout remains the same JSON event stream.
-        argv = list(adapter['command'])
-        input_text = prompt
         environment.update({
             'BATCH_ROLE': role or '', 'BATCH_AGENT': agent_name or '',
             'BATCH_TASK_ID': task_id or '', 'BATCH_BASE_SHA': base_sha or '',
             'BATCH_WORKTREE': str(work)})
+        if _adapter_is_zcode(adapter):
+            # The built-in zcode adapter appends its own one-shot invocation to
+            # the configured argv prefix. The prompt stays on argv (ZCode's
+            # documented ``-p``), and stdin stays closed so the child never
+            # waits for interactive input; the process cwd is the task worktree.
+            argv = [*adapter['command'], '--json', '-p', prompt]
+        else:
+            argv = list(adapter['command'])
+            input_text = prompt
         session_prefix = None
     spawn = _spawn_bound(
         argv,
@@ -2861,10 +2960,15 @@ def _agent(work, prompt, agent_name, timeout, *, title=None, on_spawn=None,
                     io_error=f'{type(exc).__name__}: {exc}',
                     detail=f'{type(exc).__name__}: {exc}; {detail}')
     settled = _settle_job(job)
-    result = _classify_stream(process.returncode, output or '',
-                              session_prefix=session_prefix,
-                              label='OpenCode' if _adapter_is_opencode(adapter)
-                              else 'the command adapter')
+    if _adapter_is_zcode(adapter):
+        # ZCode prints one whole-turn JSON document, not the OpenCode event
+        # stream, so it keeps its own terminal rule.
+        result = _classify_zcode_result(process.returncode, output or '')
+    else:
+        result = _classify_stream(process.returncode, output or '',
+                                  session_prefix=session_prefix,
+                                  label='OpenCode' if _adapter_is_opencode(adapter)
+                                  else 'the command adapter')
     result.update(pid=process.pid, pgid=pgid, token=token,
                   exit_ticks=_process_exit_ticks(process),
                   job=spawn.get('job_record'), job_state=settled,
