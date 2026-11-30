@@ -2513,11 +2513,29 @@ def _require_adapter_ready(plan):
         return
     prefix = _adapter_command(adapter)
     executable = prefix[0]
-    if Path(executable).is_file() or shutil.which(executable):
-        return
-    raise InputError(
-        f'executor adapter {adapter["name"]!r} is not available: executable '
-        f'{executable!r} was not found; no dispatch or worktree write started')
+    direct = Path(executable)
+    resolved = direct if direct.is_file() else None
+    if resolved is None:
+        found = shutil.which(executable)
+        resolved = Path(found) if found else None
+    if resolved is None:
+        raise InputError(
+            f'executor adapter {adapter["name"]!r} is not available: executable '
+            f'{executable!r} was not found; no dispatch or worktree write started')
+    if (_adapter_is_zcode(adapter)
+            and resolved.suffix.lower() in ('.cmd', '.bat')):
+        # A Windows ``.cmd``/``.bat`` launcher proxies through cmd.exe, which
+        # passes only the first line of a multi-line argument. The generated
+        # prompt is multi-line, so such a launcher would silently execute a
+        # truncated prompt while the CLI still exits 0. Fail closed before any
+        # journal or worktree write instead.
+        raise InputError(
+            f'executor adapter {adapter["name"]!r} cannot use the launcher '
+            f'{str(resolved)!r}: a .cmd/.bat launcher proxies through cmd.exe, '
+            'which truncates a multi-line prompt to its first line. Use an '
+            'interpreter argv prefix instead, for example '
+            '["<node.exe>", "<zcode.cjs>"]. No dispatch or worktree write '
+            'started')
 
 
 def _pending_host(state):
@@ -2624,6 +2642,15 @@ def _classify_stream(returncode, output, *, session_prefix='ses_',
             'detail': 'ok'}
 
 
+def _reject_json_constant(value):
+    """Reject ``NaN`` / ``Infinity`` / ``-Infinity`` in a zcode result.
+
+    ``json`` accepts these non-standard constants by default; "exactly one
+    legal JSON object" must not.
+    """
+    raise ValueError(f'non-standard JSON constant {value}')
+
+
 def _classify_zcode_result(returncode, output):
     """Accept only one complete ``zcode --json`` turn document.
 
@@ -2645,8 +2672,11 @@ def _classify_zcode_result(returncode, output):
         # raw_decode proves the document ends where the object ends; a plain
         # json.loads accepts only a whole string, and a second document would
         # otherwise read as a trailing-character error without a precise reason.
-        data, end = json.JSONDecoder().raw_decode(raw)
-    except ValueError:
+        # NaN / Infinity are not legal JSON, and a pathologically nested
+        # document must fail closed instead of aborting the run.
+        data, end = json.JSONDecoder(
+            parse_constant=_reject_json_constant).raw_decode(raw)
+    except (ValueError, RecursionError):
         return dict(unknown, detail='ZCode output is not a JSON document')
     if raw[end:].strip():
         return dict(unknown,

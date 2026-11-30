@@ -5415,6 +5415,7 @@ class AdapterTransportTests(BatchCase):
             '    Path(marker).write_text(json.dumps({\n'
             '        "prompt": prompt, "argv": argv, "cwd": os.getcwd(),\n'
             '        "role": os.environ.get("BATCH_ROLE"),\n'
+            '        "agent": os.environ.get("BATCH_AGENT"),\n'
             '        "task": os.environ.get("BATCH_TASK_ID"),\n'
             '        "base": os.environ.get("BATCH_BASE_SHA"),\n'
             '        "worktree": os.environ.get("BATCH_WORKTREE")}))\n'
@@ -5505,6 +5506,40 @@ class AdapterTransportTests(BatchCase):
         self.assertFalse((self.root / 'wt-t1').exists())
         self.assertFalse(self.journal.exists())
 
+    def test_zcode_cmd_or_bat_launcher_is_rejected_before_worktrees(self):
+        for suffix in ('.cmd', '.bat', '.CMD'):
+            with self.subTest(suffix=suffix):
+                launcher = self.bin / f'zcode{suffix}'
+                launcher.write_text('@echo off\r\n', encoding='utf-8')
+                plan = self._zcode_plan(command=[str(launcher)])
+                run = self.run_batch(plan)
+                self.assertEqual(run.returncode, 2, run.stderr + run.stdout)
+                self.assertIn('launcher', run.stderr)
+                self.assertIn('cmd.exe', run.stderr)
+                self.assertIn('multi-line prompt', run.stderr)
+                self.assertIn('interpreter argv prefix', run.stderr)
+                self.assertIn('<node.exe>', run.stderr)
+                self.assertFalse((self.root / 'wt-t1').exists())
+                self.assertFalse(self.journal.exists())
+
+    def test_zcode_default_prefix_resolved_to_a_cmd_shim_is_rejected(self):
+        # ``shutil.which`` runs in the coordinator process, so this preflight
+        # branch is exercised in-process instead of through the CLI subprocess.
+        plan = self.plan([self.task('T1', 'a.txt')])
+        plan['executor_adapter'] = {
+            'transport': 'command', 'name': 'zcode',
+            'capabilities': dict(self.CAPS),
+            'capability_evidence': 'https://example.invalid/probe/301'}
+        parsed = delivery.validate_plan(plan, str(self.repo))
+        with mock.patch.object(delivery.shutil, 'which',
+                               return_value=r'C:\tools\zcode.CMD'):
+            with self.assertRaises(delivery.InputError) as caught:
+                delivery._require_adapter_ready(parsed)
+        message = str(caught.exception)
+        self.assertIn('zcode', message)
+        self.assertIn('.CMD', message)
+        self.assertIn('interpreter argv prefix', message)
+
     # -- AC-3 / AC-5: argv prompt and one JSON turn ---------------------
     def test_zcode_adapter_runs_one_json_turn(self):
         plan = self._zcode_plan()
@@ -5527,7 +5562,13 @@ class AdapterTransportTests(BatchCase):
         # The whole task prompt with spaces must arrive intact on argv.
         self.assertIn('Make the change required by T1.', seen['prompt'])
         self.assertIn('PATHS_JSON=["a.txt"]', seen['prompt'])
+        # The generated prompt is multi-line; the zcode branch must not collapse
+        # it (a .cmd launcher would only pass the first line, which is why one
+        # is rejected at preflight).
+        self.assertIn('\n', seen['prompt'])
+        self.assertIn('\nROLE=executor\n', seen['prompt'])
         self.assertEqual(seen['role'], 'executor')
+        self.assertEqual(seen['agent'], 'builder')
         self.assertEqual(seen['task'], 'T1')
         self.assertRegex(seen['base'], r'^[0-9a-f]{40}$')
         self.assertEqual(Path(seen['worktree']).resolve(),
@@ -5578,6 +5619,15 @@ class AdapterTransportTests(BatchCase):
             'non-string response': (0, json.dumps(
                 {'sessionId': 'sess_1', 'response': None,
                  'projection': {'status': 'idle'}})),
+            # NaN / Infinity are not legal JSON, even though ``json`` accepts
+            # them by default.
+            'nan constant': (0, '{"sessionId": "sess_1", "response": "done", '
+                                '"projection": {"status": "idle"}, "usage": NaN}'),
+            'infinity constant': (0, '{"sessionId": "sess_1", "response": "done", '
+                                     '"projection": {"status": "idle"}, '
+                                     '"usage": -Infinity}'),
+            # A pathologically nested document must fail closed, not raise.
+            'deep recursion': (0, '[' * 200000 + ']' * 200000),
         }
         for label, (returncode, output) in cases.items():
             with self.subTest(label):
@@ -5672,17 +5722,23 @@ class AdapterTransportTests(BatchCase):
     # -- AC-9: still pure standard library ------------------------------
     def test_batch_delivery_imports_only_the_standard_library(self):
         tree = ast.parse(SCRIPT.read_text(encoding='utf-8'), filename=str(SCRIPT))
-        roots = []
+        modules = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                roots.extend(alias.name.split('.')[0] for alias in node.names)
+                modules.extend(alias.name for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
-                roots.append(node.module.split('.')[0])
-        # ``delivery_risk`` is this repository's sibling module; ``scripts`` is
-        # the package import path. Everything else must be standard library.
-        allowed = set(sys.stdlib_module_names) | {'delivery_risk', 'scripts'}
-        self.assertEqual(sorted({root for root in roots if root not in allowed}),
-                         [])
+                modules.append(node.module)
+        # The only allowed non-stdlib imports are this repository's sibling
+        # module (``delivery_risk``) and its package spelling
+        # (``scripts.delivery_risk``); a bare ``scripts`` allowance would hide
+        # any new sibling-module import.
+        allowed = set(sys.stdlib_module_names) | {'delivery_risk',
+                                                  'scripts.delivery_risk'}
+        stdlib = set(sys.stdlib_module_names)
+        violations = sorted({module for module in modules
+                             if module.split('.')[0] not in stdlib
+                             and module not in allowed})
+        self.assertEqual(violations, [])
 
     # -- selection and preflight ---------------------------------------
     def test_explicit_adapter_requires_capabilities(self):
