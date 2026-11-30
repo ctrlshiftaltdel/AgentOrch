@@ -317,8 +317,13 @@ class CliTests(PipelineCase):
             sources.Registry.load(support.registry_file(self.tmp)),
             sources.make_source('acme', 'acme/app', evidence_scope=('commit',)))
         registry.save()
+        # Pin the scan clock via the CLI's own test override: the fixture
+        # timestamps (support.T1/T2) are fixed literals, so a real-clock scan
+        # would eventually push them out of the 90-day lookback window and the
+        # source would block with ``no_commit_watermark``.
         with mock.patch.object(cli.collect, 'SubprocessRunner', lambda: support.FakeRunner()):
             code, output = self.run_cli('scan', '--source', 'talkdnd', '--json',
+                                        '--now', NOW,
                                         '--report-dir', str(self.report_dir))
         self.assertEqual(code, 0, output)
         reloaded = sources.Registry.load(self.registry_path)
