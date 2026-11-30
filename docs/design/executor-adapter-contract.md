@@ -1,6 +1,6 @@
 # 执行体适配契约（Executor Adapter Contract）
 
-> **状态**：由 Issue #274 实现并随代码交付。本文描述**当前 head** 上 `scripts/batch_delivery.py` 已实现的行为；未实现或未实测的部分明确标为限制。
+> **状态**：由 Issue #274 实现并随代码交付；内置 `zcode` 适配器由 Issue #301 新增。本文描述**当前 head** 上 `scripts/batch_delivery.py` 已实现的行为；未实现或未实测的部分明确标为限制。
 > **范围**：批次入口的**执行**与**独立审查**如何选择运行方式、如何取回终局与会话证据、如何失败关闭。本文不改变任务状态机、路径锁、资源锁、G1–G6、证据矩阵或 CI 必需检查。
 > **权威顺序**：项目所有者决定 > `AGENTS.md` > `kit/orchestration.md` > 本文与随包模板。本文与契约冲突时停下对齐，不以工具行为改写契约。
 
@@ -40,6 +40,7 @@
 |---|---|---|
 | 缺省 `executor_adapter` | `transport=command`、`name=opencode`、`source=legacy-default` | journal `adapter` 写明 `legacy-default`；不声明 C1–C4。 |
 | 显式 `command` + `name=opencode` | 内置 argv；`command` 必须缺省 | 必须带 C1–C4 全 `PASS` 与证据引用。`BATCH_OPENCODE` 仍是 argv 覆盖。 |
+| 显式 `command` + `name=zcode` | 内置；`command` 可省略（默认 `["zcode"]`），给出时必须是非空 argv 列表，语义是 **argv 前缀** | 必须带 C1–C4 全 `PASS` 与证据引用。适配器在前缀后追加 `--json -p <prompt>`，prompt 走 argv；输出是整轮一个 JSON 文档（见 2.3）。 |
 | 显式 `command` + 其他 `name` | 必须给非空 `command` argv | 工具按 argv 原样启动；prompt 走 stdin；环境带 `BATCH_ROLE` / `BATCH_AGENT` / `BATCH_TASK_ID` / `BATCH_BASE_SHA` / `BATCH_WORKTREE`。 |
 | 显式 `attached` | `command` 必须缺省 | 必须带 C1–C4 全 `PASS` 与证据引用。 |
 
@@ -63,6 +64,7 @@
 | 适配器 | 会话标识要求 |
 |---|---|
 | `opencode` | 以 `ses_` 开头的非空字符串（既有行为）。 |
+| `zcode` | 来自单个 JSON 文档的 `sessionId`，必须是非空字符串；不要求 `ses_` 前缀。规则见 2.3。 |
 | 通用命令 | 非空字符串即可；不要求产品特定前缀。 |
 
 ### 2.2 启动方式
@@ -79,6 +81,52 @@
 因此通用命令适配器可以执行任务，但 `L1` / `L2` 的独立审查必须使用 `opencode` 或 `attached`。通用命令 + `--review` 在 L1/L2 会以 `BLOCKED` 结束，不会降级成自审或跳过审查。
 
 命令传输的 stdin 与 stdout 固定为 UTF-8 严格解码/编码。prompt 写入或 stdout 读取失败（`UnicodeEncodeError` / `UnicodeDecodeError` / 管道 `OSError`）不是“空结果”，工具会先终止子进程并尝试证明停止，再记 `FAILED`；未能证明停止时同既有 timeout 语义一样 halt，绝不留下 `spawning` / `running` 的孤儿记录。
+
+内置 `zcode` 适配器的启动 argv 与终局判定都不属于上面两列，单独见 2.3；进程证明、超时与停止路径与两列完全共用。
+
+### 2.3 内置 `zcode` 适配器
+
+`{"transport": "command", "name": "zcode"}` 直接调度 ZCode CLI。工具自己 spawn，`BATCH_ROLE` / `BATCH_AGENT` / `BATCH_TASK_ID` / `BATCH_BASE_SHA` / `BATCH_WORKTREE` 环境与通用命令一致，pid / Job / 停止证明与超时路径完全复用；差异只有 argv 与终局判定。
+
+计划形状：
+
+```json
+"executor_adapter": {
+  "transport": "command",
+  "name": "zcode",
+  "command": ["/abs/path/to/zcode"],
+  "capabilities": {"C1": "PASS", "C2": "PASS", "C3": "PASS", "C4": "PASS"},
+  "capability_evidence": "<locatable probe record>"
+}
+```
+
+- `command` 是 **argv 前缀**（可执行文件 + 可选全局参数），可省略，省略时为 `["zcode"]`；给出时必须是非空 argv 列表。适配器在前缀之后追加 `--json -p <prompt>`，因此权限模式（如 `--mode`）由计划的前缀自行决定，适配器不替调用者选。
+- prompt 走 argv（ZCode 的 `-p`），不走 stdin；stdin 为 `DEVNULL`，避免子进程等待交互输入。子进程 cwd 是任务 worktree，不另传 `--cwd`。
+- 能力声明与预检同其它显式适配器：C1–C4 全 `PASS` + 非空 `capability_evidence`；第一个 argv 元素必须是存在文件或可被 `shutil.which` 找到。缺失时退出 2，零派发、零 worktree 写入。
+- `attached` + `name: "zcode"` 仍是 `attached` 传输（宿主模式），名字不改变传输语义。
+
+终局判定（`_classify_zcode_result`，与 `_classify_stream` 相互独立，opencode / 通用命令的事件流规则逐字节不变）：
+
+| stdout / 退出码 | 结果 |
+|---|---|
+| 退出码非 0 | 失败，`detail` 带退出码 |
+| 去空白后为空 | 失败 |
+| 不是一个完整 JSON 对象：非 JSON、数组、标量、两个文档、文档后还有非空白内容 | 失败 |
+| `sessionId` 缺失、不是字符串或是空白字符串 | 失败 |
+| `projection` 缺失 / 不是对象，或 `projection.status` 不是 `"idle"` | 失败 |
+| `response` 不是字符串 | 失败 |
+| 退出码 0 + 恰一个 JSON 对象 + 非空 `sessionId` + `projection.status == "idle"` + 字符串 `response` | 成功；`session_id = sessionId`，`text = response` |
+
+- 不要求 `sess_` 前缀（与通用命令一致，不把产品格式写进规则）；实测值形如 `sess_<uuid>`。
+- `zcode` **不是** `L1` / `L2` 独立审查来源：`finalize --review` 对 `zcode` 以 `BLOCKED` 结束（退出 1），错误信息要求改用 `opencode` 或 `attached`，不会降级为自审或跳过。
+
+实机探测记录（ZCode CLI 0.18.0，Windows 10.0.26100，Python 3.13；路径已脱敏为占位符）：
+
+| 探测 | 命令形态 | 退出码 | 结论 |
+|---|---|---|---|
+| `.cmd` 垫片能否被直接 spawn | `subprocess.run([<zcode.cmd>, "--version"], shell=False)` | 0 | 直接启动成功，stdout 为 `0.18.0`。此前 Master 探测报告经垫片传含空格 prompt 被截断，故适配器不依赖该传参方式。 |
+| argv 是否能完整投递含空格 prompt | `subprocess.run([<node.exe>, <zcode.cjs>, "--json", "-p", "<probe prompt>", "--mode", "plan"], cwd=<空临时目录>, stdin=DEVNULL)` | 0 | `response` 完整复述 `PROBE_OK`；stdout 为单个 JSON 对象；`sessionId` 以 `sess_` 开头、`projection.status == "idle"`、`response` 为字符串。`--mode plan` 仅用于探测，适配器不传 `--mode`。 |
+| 零依赖与导入 | `python -m py_compile scripts/batch_delivery.py` | 0 | 仅标准库 + 同目录 `delivery_risk`。 |
 
 ## 3. `attached` 执行
 
@@ -247,6 +295,7 @@
 |---|---|---|---|
 | `command` / `opencode`（旧计划默认） | argv 前缀 `BATCH_OPENCODE` 或 `opencode`；prompt 在 argv；stdout 事件流；退出码 | 0 + 恰好一个 `stop` → 成功；非 0 / 空 / 非法 / 缺终局 → 失败；超时优先 → 失败 | 工具 spawn；pid/pgid/token/stopped；`ses_*`；`session export` + profile（edit=deny）；attempt 与 journal 追加 |
 | `command` / 通用命令 | 计划 `command` 原样启动；prompt 走 stdin；`BATCH_*` 环境；stdout 同一事件流 | 同一事件流规则；会话标识非空即可；非 0 / 空 / 非法 → 失败；超时 → 失败 + 停止证明 | 相同进程证明；不做 export/profile；L1/L2 独立审查 `BLOCKED`，不降级 |
+| `command` / `zcode`（内置） | argv 前缀（默认 `["zcode"]`）+ `--json -p <prompt>`；prompt 在 argv；stdin `DEVNULL`；`BATCH_*` 环境；stdout 是整轮一个 JSON 文档 | 0 + 恰一个 JSON 对象 + `sessionId` 非空字符串 + `projection.status == "idle"` + 字符串 `response` → 成功；非 0 / 空 / 非 JSON / 多文档 / 数组或标量 / 字段缺失或未知状态 → 失败；超时 → 失败 + 停止证明 | 相同进程证明；不做 export/profile；L1/L2 独立审查 `BLOCKED`，不降级 |
 | `attached` / 执行 | 请求文件（任务、base、路径、worktree、branch、prompt、AC、verify）；退出 3 | `success` / `failure` / `cancelled` / `unknown`；`unknown`、缺失、损坏、摘要/head/diff 不符、产物不可读 → `FAILED` / `BLOCKED`，零集成 | 工具不 spawn；`attach` 校验并验证/集成；attempt 记录会话与摘要；`adapter_history` 追加；拒绝结果阻断复用 |
 | `attached` / 审查 | `finalize --review` 写请求（head、diff 摘要与全文、逐条 AC、风险）；退出 3 | `APPROVE` / `REJECT`；head/diff/风险不符、缺 AC、无证据、同会话自审 → `BLOCKED`，不合并 | 重新计算 head/diff/风险；`review_history` 追加；只有有效 `APPROVE` 才可进入原有合并门 |
 
@@ -261,6 +310,7 @@
 - 改动越界、命中禁改路径、密钥形态路径或项目路径策略。
 - 审查 head/diff/风险不符；缺任务或 AC；AC 非 `PASS`；evidence 为空；`findings` 非空。
 - 审查会话等于任一执行会话，或未声明所有执行会话。
+- `zcode` 输出为空、非 JSON、多个 JSON 文档、数组或标量、缺 `sessionId`、`projection.status` 不是 `idle`、`response` 不是字符串、退出码非 0。
 - 有 pending 请求时重复 `run --execute` 启动第二个执行体；无 pending 请求时重放 `attach`。
 - 批次中途更换适配器。
 
@@ -272,6 +322,9 @@
 4. **Windows 停止证明**：`command` 传输的停止证明沿用既有平台限制（见 `docs/design/batch-tool-stop-and-worktree-contracts.md` §1.6）；`attached` 传输没有工具侧进程，不产生进程组停止证明。
 5. **通用命令审查**：不接受通用命令适配器作为 L1/L2 独立审查来源；必须改用 `opencode` 或 `attached`，否则阻塞。
 6. **未改变的门禁**：状态机、路径锁、资源锁、G1–G6、证据矩阵、CI 必需检查、L0/L3 规则均未改变。
+7. **`zcode` 只认 `idle`**：`projection.status` 的其它取值（含未来新增值）与缺失 `projection` 一律按失败处理；`response` 之外的顶层字段（`traceId`、`usage`、`eventCount` 等）不参与判定，也不作为证据。
+8. **`zcode` 的 argv 与垫片**：真实 CLI 对长 prompt 的 argv 长度上限未证实；Windows `.cmd` 垫片在 Python 3.13 上可直接 spawn（实测 `--version` 退出 0），但经垫片传含空格 prompt 的可靠性未证实，推荐用 `["<node.exe>", "<zcode.cjs>"]` 这类解释器前缀（见 2.3）。
+9. **`zcode` 审查**：不接受 `zcode` 作为 L1/L2 独立审查来源；必须改用 `opencode` 或 `attached`，否则阻塞。
 
 ## 10. C1–C4 的消费方式
 

@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import ast
 import subprocess
 import sys
 import tempfile
@@ -5398,6 +5399,290 @@ class AdapterTransportTests(BatchCase):
         self.assertEqual(done.returncode, 1, done.stderr + done.stdout)
         self.assertIn('no independent review evidence provider', done.stderr)
         self.assertFalse(any('pr merge' in call for call in self.gh_calls()))
+
+    # -- built-in zcode command transport --------------------------------
+    # The fixture mimics the real CLI shape: one whole-turn JSON document on
+    # stdout, prompt on argv after ``-p``, no event stream, no stdin prompt.
+    def _zcode_plan(self, mode='ok', command=None):
+        script = self.bin / f'zcode-{mode}.py'
+        script.write_text(
+            'import json, os, re, sys\n'
+            'from pathlib import Path\n'
+            'argv = sys.argv[1:]\n'
+            'prompt = argv[argv.index("-p") + 1] if "-p" in argv else ""\n'
+            'marker = os.environ.get("ZCODE_MARKER")\n'
+            'if marker:\n'
+            '    Path(marker).write_text(json.dumps({\n'
+            '        "prompt": prompt, "argv": argv, "cwd": os.getcwd(),\n'
+            '        "role": os.environ.get("BATCH_ROLE"),\n'
+            '        "task": os.environ.get("BATCH_TASK_ID"),\n'
+            '        "base": os.environ.get("BATCH_BASE_SHA"),\n'
+            '        "worktree": os.environ.get("BATCH_WORKTREE")}))\n'
+            'mode = os.environ.get("ZCODE_MODE", "ok")\n'
+            'document = {"sessionId": "zcode-session-1", "traceId": "trace-1",\n'
+            '            "turnId": "turn-1", "response": "done",\n'
+            '            "usage": {}, "eventCount": 1,\n'
+            '            "projection": {"status": "idle"}}\n'
+            'def emit(doc):\n'
+            '    print(json.dumps(doc))\n'
+            'if mode == "sleep":\n'
+            '    import time\n'
+            '    time.sleep(60)\n'
+            '    sys.exit(0)\n'
+            'if mode == "empty":\n'
+            '    sys.exit(0)\n'
+            'if mode == "not-json":\n'
+            '    print("not json at all")\n'
+            '    sys.exit(0)\n'
+            'if mode == "two-docs":\n'
+            '    emit(document)\n'
+            '    emit(document)\n'
+            '    sys.exit(0)\n'
+            'if mode == "bad-status":\n'
+            '    document["projection"]["status"] = "working"\n'
+            '    emit(document)\n'
+            '    sys.exit(0)\n'
+            'if mode == "missing-session":\n'
+            '    document.pop("sessionId")\n'
+            '    emit(document)\n'
+            '    sys.exit(0)\n'
+            'if mode == "exit3":\n'
+            '    emit(document)\n'
+            '    sys.exit(3)\n'
+            'paths = json.loads(re.search(r"^PATHS_JSON=(.*)$", prompt, re.M).group(1))\n'
+            'for name in paths:\n'
+            '    path = Path(name); path.parent.mkdir(parents=True, exist_ok=True)\n'
+            '    path.write_text("zcode\\n")\n'
+            'emit(document)\n')
+        plan = self.plan([self.task('T1', 'a.txt')])
+        plan['executor_adapter'] = {
+            'transport': 'command', 'name': 'zcode',
+            'command': (command if command is not None
+                        else [PY, '-S', str(script)]),
+            'capabilities': dict(self.CAPS),
+            'capability_evidence': 'https://example.invalid/probe/301'}
+        return plan
+
+    # -- AC-1: parsing --------------------------------------------------
+    def test_zcode_adapter_defaults_its_command_prefix(self):
+        plan = self.plan([self.task('T1', 'a.txt')])
+        plan['executor_adapter'] = {'transport': 'command', 'name': 'zcode',
+                                    'capabilities': dict(self.CAPS),
+                                    'capability_evidence': 'probe#301'}
+        parsed = delivery.validate_plan(plan, str(self.repo))
+        self.assertEqual(parsed['adapter']['command'], ['zcode'])
+        self.assertTrue(delivery._adapter_is_zcode(parsed['adapter']))
+        self.assertFalse(delivery._adapter_is_opencode(parsed['adapter']))
+
+    def test_zcode_adapter_rejects_an_empty_or_non_list_command(self):
+        for command in ([], 'zcode', ['']):
+            with self.subTest(command=command):
+                plan = self._zcode_plan(command=command)
+                run = self.run_batch(plan)
+                self.assertEqual(run.returncode, 2, run.stderr + run.stdout)
+                self.assertIn('nonempty argv list', run.stderr)
+                self.assertFalse((self.root / 'wt-t1').exists())
+                self.assertFalse(self.journal.exists())
+
+    def test_zcode_adapter_requires_capabilities_before_any_write(self):
+        plan = self.plan([self.task('T1', 'a.txt')])
+        plan['executor_adapter'] = {'transport': 'command', 'name': 'zcode'}
+        run = self.run_batch(plan)
+        self.assertEqual(run.returncode, 2, run.stderr + run.stdout)
+        self.assertIn('capabilities', run.stderr)
+        self.assertFalse((self.root / 'wt-t1').exists())
+        self.assertFalse(self.journal.exists())
+
+    # -- AC-2: preflight ------------------------------------------------
+    def test_zcode_missing_executable_is_reported_before_worktrees(self):
+        missing = str(self.root / 'no-such-zcode-executable')
+        plan = self._zcode_plan(command=[missing])
+        run = self.run_batch(plan)
+        self.assertEqual(run.returncode, 2, run.stderr + run.stdout)
+        self.assertIn('not available', run.stderr)
+        self.assertIn('zcode', run.stderr)
+        self.assertIn('no-such-zcode-executable', run.stderr)
+        self.assertFalse((self.root / 'wt-t1').exists())
+        self.assertFalse(self.journal.exists())
+
+    # -- AC-3 / AC-5: argv prompt and one JSON turn ---------------------
+    def test_zcode_adapter_runs_one_json_turn(self):
+        plan = self._zcode_plan()
+        marker = self.root / 'zcode-marker.json'
+        run = self.run_batch(plan, {'ZCODE_MARKER': str(marker)})
+        self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+        state = self.journal_data()
+        self.assertEqual(state['adapter']['name'], 'zcode')
+        self.assertEqual(state['adapter']['transport'], 'command')
+        record = state['tasks']['T1']
+        self.assertEqual(record['status'], 'INTEGRATED')
+        self.assertEqual(record['execution_session'], 'zcode-session-1')
+        self.assertIsInstance(
+            record['attempt_history'][0]['executor']['pid'], int)
+        seen = json.loads(marker.read_text(encoding='utf-8'))
+        self.assertEqual(seen['argv'][0], '--json')
+        self.assertEqual(seen['argv'][1], '-p')
+        self.assertEqual(seen['argv'][2], seen['prompt'])
+        self.assertIn('TASK_ID=T1', seen['prompt'])
+        # The whole task prompt with spaces must arrive intact on argv.
+        self.assertIn('Make the change required by T1.', seen['prompt'])
+        self.assertIn('PATHS_JSON=["a.txt"]', seen['prompt'])
+        self.assertEqual(seen['role'], 'executor')
+        self.assertEqual(seen['task'], 'T1')
+        self.assertRegex(seen['base'], r'^[0-9a-f]{40}$')
+        self.assertEqual(Path(seen['worktree']).resolve(),
+                         (self.root / 'wt-t1').resolve())
+        self.assertEqual(Path(seen['cwd']).resolve(),
+                         (self.root / 'wt-t1').resolve())
+
+    # -- AC-6: review gate is unchanged ---------------------------------
+    def test_zcode_adapter_blocks_independent_review(self):
+        plan = self._zcode_plan()
+        marker = self.root / 'zcode-marker.json'
+        run = self.run_batch(plan, {'ZCODE_MARKER': str(marker)})
+        self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+        done = self.finalize(plan, {'ZCODE_MARKER': str(marker)}, '--review')
+        self.assertEqual(done.returncode, 1, done.stderr + done.stdout)
+        self.assertIn('no independent review evidence provider', done.stderr)
+        self.assertIn("'zcode'", done.stderr)
+        self.assertIn('attached', done.stderr)
+        self.assertIn('opencode', done.stderr)
+        self.assertFalse(any('pr merge' in call for call in self.gh_calls()))
+
+    # -- AC-4: the terminal rule itself ---------------------------------
+    def test_zcode_terminal_rule_is_fail_closed(self):
+        good = json.dumps({'sessionId': 'sess_1', 'response': 'done',
+                           'projection': {'status': 'idle'}})
+        accepted = delivery._classify_zcode_result(0, good + '\n')
+        self.assertEqual(accepted['exit_code'], 0)
+        self.assertEqual(accepted['session_id'], 'sess_1')
+        self.assertEqual(accepted['text'], 'done')
+        cases = {
+            'nonzero exit': (3, good),
+            'empty output': (0, '  \n\t'),
+            'not json': (0, 'hello there'),
+            'array': (0, '[{}]'),
+            'scalar': (0, '42'),
+            'two documents': (0, good + '\n' + good),
+            'trailing text': (0, good + ' tail'),
+            'missing session': (0, json.dumps(
+                {'response': 'done', 'projection': {'status': 'idle'}})),
+            'blank session': (0, json.dumps(
+                {'sessionId': '  ', 'response': 'done',
+                 'projection': {'status': 'idle'}})),
+            'missing projection': (0, json.dumps(
+                {'sessionId': 'sess_1', 'response': 'done'})),
+            'unknown status': (0, json.dumps(
+                {'sessionId': 'sess_1', 'response': 'done',
+                 'projection': {'status': 'working'}})),
+            'non-string response': (0, json.dumps(
+                {'sessionId': 'sess_1', 'response': None,
+                 'projection': {'status': 'idle'}})),
+        }
+        for label, (returncode, output) in cases.items():
+            with self.subTest(label):
+                result = delivery._classify_zcode_result(returncode, output)
+                self.assertIsNone(result['exit_code'])
+                self.assertIsNone(result['session_id'])
+                self.assertTrue(result['detail'])
+
+    # -- AC-7: end-to-end negatives -------------------------------------
+    def _assert_zcode_failure(self, mode, needle):
+        plan = self._zcode_plan(mode=mode)
+        run = self.run_batch(plan, {'ZCODE_MODE': mode})
+        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+        record = self.journal_data()['tasks']['T1']
+        self.assertEqual(record['status'], 'FAILED')
+        self.assertIsNone(record['integration_sha'])
+        attempt = record['attempt_history'][0]
+        self.assertEqual(attempt['result'], 'failed')
+        self.assertIn(needle, attempt['error'])
+        self.assertFalse(any('pr merge' in call for call in self.gh_calls()))
+
+    def test_zcode_empty_output_fails_the_task(self):
+        self._assert_zcode_failure('empty', 'produced no output')
+
+    def test_zcode_non_json_output_fails_the_task(self):
+        self._assert_zcode_failure('not-json', 'not a JSON document')
+
+    def test_zcode_two_documents_fail_the_task(self):
+        self._assert_zcode_failure('two-docs',
+                                   'content after the JSON document')
+
+    def test_zcode_unknown_projection_status_fails_the_task(self):
+        self._assert_zcode_failure('bad-status', 'projection status')
+
+    def test_zcode_missing_session_id_fails_the_task(self):
+        self._assert_zcode_failure('missing-session', 'sessionId')
+
+    def test_zcode_nonzero_exit_fails_the_task(self):
+        self._assert_zcode_failure('exit3', 'ZCode exit code 3')
+
+    def test_zcode_timeout_uses_the_shared_stop_proof(self):
+        plan = self._zcode_plan(mode='sleep')
+        run = self.run_batch(plan, {'ZCODE_MODE': 'sleep'}, '--timeout', '1')
+        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+        record = self.journal_data()['tasks']['T1']
+        self.assertEqual(record['status'], 'FAILED')
+        self.assertIsNone(record['integration_sha'])
+        attempt = record['attempt_history'][0]
+        self.assertIn(attempt['result'], ('timeout', 'unproven_stop'))
+        self.assertIn('timed out', attempt['error'])
+
+    # -- AC-8: no fallback, no mid-batch adapter switch -----------------
+    def test_zcode_journal_refuses_a_switch_to_attached(self):
+        plan = self._zcode_plan()
+        marker = self.root / 'zcode-marker.json'
+        first = self.run_batch(plan, {'ZCODE_MARKER': str(marker)})
+        self.assertEqual(first.returncode, 0, first.stderr + first.stdout)
+        attached = self.plan([self.task('T1', 'a.txt')])
+        attached['executor_adapter'] = {
+            'transport': 'attached', 'name': 'zcode',
+            'capabilities': dict(self.CAPS),
+            'capability_evidence': 'https://example.invalid/probe/301'}
+        state = self.journal_data()
+        state['plan_sha256'] = delivery.plan_hash(attached)
+        self.journal.write_text(json.dumps(state))
+        again = self.cli('run', '--plan', str(self.write_plan(attached)),
+                         '--journal', str(self.journal), '--execute')
+        self.assertEqual(again.returncode, 2, again.stderr + again.stdout)
+        self.assertIn('different executor adapter', again.stderr)
+        legacy = delivery.validate_plan(self.plan([self.task('T2', 'b.txt')]),
+                                        str(self.repo))
+        self.assertEqual(legacy['adapter']['source'], 'legacy-default')
+
+    def test_attached_zcode_uses_the_host_request_path(self):
+        plan = self.plan([self.task('T1', 'a.txt')])
+        plan['executor_adapter'] = {
+            'transport': 'attached', 'name': 'zcode',
+            'capabilities': dict(self.CAPS),
+            'capability_evidence': 'https://example.invalid/probe/301'}
+        run = self.run_batch(plan)
+        self.assertEqual(run.returncode, 3, run.stderr + run.stdout)
+        self.assertIn('awaiting host execution request', run.stdout)
+        self.assertEqual(self.opencode_calls(), [])
+        request_path, request = self._pending()
+        self.assertEqual(request['task_id'], 'T1')
+        self.assertEqual(request['paths'], ['a.txt'])
+        state = self.journal_data()
+        self.assertEqual(state['tasks']['T1']['status'], 'RUNNING')
+        self.assertEqual(state['adapter']['transport'], 'attached')
+        self.assertEqual(state['adapter']['name'], 'zcode')
+
+    # -- AC-9: still pure standard library ------------------------------
+    def test_batch_delivery_imports_only_the_standard_library(self):
+        tree = ast.parse(SCRIPT.read_text(encoding='utf-8'), filename=str(SCRIPT))
+        roots = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                roots.extend(alias.name.split('.')[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                roots.append(node.module.split('.')[0])
+        # ``delivery_risk`` is this repository's sibling module; ``scripts`` is
+        # the package import path. Everything else must be standard library.
+        allowed = set(sys.stdlib_module_names) | {'delivery_risk', 'scripts'}
+        self.assertEqual(sorted({root for root in roots if root not in allowed}),
+                         [])
 
     # -- selection and preflight ---------------------------------------
     def test_explicit_adapter_requires_capabilities(self):
