@@ -65,6 +65,7 @@ Applies when the task touches shared mutable state, a lock file, a backup / roll
 
 - Delivery evidence must include real command output and exit codes from actual runs; inferred claims such as "this should pass" are not accepted.
 - Every acceptance criterion must be mapped to at least one evidence item in the matrix; a criterion without evidence counts as not met.
+- When delivering images, binaries, generated assets, or hash manifests, record real content verification on the target head SHA (e.g. decode/dimension check) and compute manifest hashes from Git blob bytes rather than CRLF-converted working-tree files (rule: `kit/orchestration.md` G5).
 - Tasks that change shared state, locks, backups or recovery must show the **final** state, not only the returned error: the evidence compares the ending file tree / state with the baseline (no residue), and states whether a rollback really happened.
 - Tasks involving code follow red-green-refactor: first write a failing test and actually run it to prove it fails, then make it pass with a minimal implementation. Declaring completion without test evidence is prohibited.
 - Any unverified item must be explicitly marked as incomplete (`NOT_RUN` / `BLOCKED`) and must not be counted as passing.

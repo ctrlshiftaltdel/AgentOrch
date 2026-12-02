@@ -6,6 +6,7 @@ Use this checklist when reviewing an execution task's delivery, independently of
 
 - [ ] Delivered scope matches allowed paths; the review packet includes the `scripts/check_scope.py` output for this task (it prints the base SHA and exits 0 in scope / 2 out of scope / 1 undetermined); no out-of-scope changes
 - [ ] Every acceptance criterion checked individually against real evidence (diff, command output, exit codes)
+- [ ] Artifact & manifest inspection (when applicable; rule: `kit/orchestration.md` G5): binary, image, or generated deliverables were decoded or content-checked on the approved head (not just checked for file existence), and manifest digests were verified against Git blob bytes at the target head SHA rather than working-tree CRLF-converted copies
 - [ ] Stated head SHA matches the delivered commit
 - [ ] No self-approval or self-merge happened
 - [ ] Every changed frozen item has a decision record in [CONTRACT-DECISION-LOG.md](contract-decision-log.md) (ID, affected tasks, before/after, evidence, status)
