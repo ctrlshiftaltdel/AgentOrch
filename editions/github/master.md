@@ -25,7 +25,7 @@
 
 ## 锁机制
 
-- 开工前在 Issue 内写入 [ACTIVE-TASK-REGISTRY.md](active-task-registry.md) 的 `ORCH-TASK-REGISTRY` 登记块，声明 `locked_paths`、分支、PR、执行者与时间戳。
+- 建单与开工前，先按目标、基线与允许路径核对全部开放 Issue（包含**尚未写入登记块的开放 Issue**），尽早暴露并行会话的重复派发；确认无重复后，再在 Issue 内写入 [ACTIVE-TASK-REGISTRY.md](active-task-registry.md) 的 `ORCH-TASK-REGISTRY` 登记块，声明 `locked_paths`、分支、PR、执行者与时间戳（可同时填写可选字段 `trigger_source` 记录触发来源与交接方式）。
 - 同时列出所有开放 PR 的变更文件，检查是否与 `locked_paths` 相交；相交即冲突，整个派发失败，不允许“先开工再协调”。
 - 路径相同或父子重叠即冲突。活动期间扩大 `locked_paths` 必须在 Issue 评论说明并重新做冲突检查。
 - 释放条件与核心契约一致：只有 `VERIFIED` / `CANCELED` 才把登记块标记为释放；失败或状态未知保持锁定并写 `blocked_reason`。
@@ -90,7 +90,7 @@
    git branch --show-current
    git log -1 --oneline
    ```
-3. 逐个读取开放 Issue 的 `ORCH-TASK-REGISTRY` 登记块与开放 PR 的变更文件，核对锁定路径、分支、PR、执行者与 `blocked_reason`。登记块缺失或时间戳倒退视为状态不明，先停止派发。
+3. 逐个读取开放 Issue 的 `ORCH-TASK-REGISTRY` 登记块与开放 PR 的变更文件，核对锁定路径、分支、PR、执行者与 `blocked_reason`；同时扫一遍尚未写入登记块的开放 Issue（目标、基线与可改路径），避免并行会话重复建单。登记块缺失或时间戳倒退视为状态不明，先停止派发。
 4. 读取用户当前目标与项目文档，检查配置是否已填完整。对新项目走 `editions/github/master.md`；已有项目走 `editions/github/master.md`。
 5. 先汇报目前状态、假设、阻塞和本轮计划，再开始调度。
 
