@@ -55,13 +55,15 @@ Event vocabulary read by the report (unknown actions are ignored and counted, ne
 | Event | Meaning | Fields read |
 |-------|---------|-------------|
 | `STATUS_CHANGED` | Task status transition | `from_status`, `to_status` |
-| `TASK_DISPATCHED` | Locks acquired, task handed to an execution instance | — |
+| `TASK_DISPATCHED` | Locks acquired, task handed to an execution instance | optional `data.trigger_source` (`post_verify_auto` / `owner_prompt` / `manual_handoff` / `decision_unblock`) |
 | `CHECK_RECORDED` | One validation / CI check result | `data.result` (`PASS` / `FAIL`), `data.kind`, `data.attempt` |
 | `ACCEPTANCE_RECORDED` | One acceptance criterion result | `data.ac_id`, `data.status` |
 | `CONFLICT_RECORDED` | A dispatch or lock conflict was refused | `data.kind` (`path` / `resource`), `data.resource_id`; a refused path also carries `data.conflicts[]` (`path` / `held_path` / `holder_task`, locating the conflict and the holder) |
 | `PATH_PREFLIGHT_REFUSED` | A `task ready` path preflight was refused; audit only, not counted by M4 | `data.kind` (`path`), `data.conflicts[]` |
 | `REGRESSION_REPORTED` | A defect traced back to a merged change | `data.merge_sha`, `data.severity` |
 | `APPROVAL_INVALIDATED` | Head changed after `APPROVED`; the approval no longer holds | — |
+
+Optional continuation-source tracking (`data.trigger_source` on `TASK_DISPATCHED`, or the optional `trigger_source` field in `ORCH-TASK-REGISTRY`): when recorded, it distinguishes autonomous post-verification continuations (`post_verify_auto`) from explicit owner prompts (`owner_prompt`), manual execution handoffs (`manual_handoff`), and decision unblocks (`decision_unblock`). It is observational metadata only — it does not alter M1–M7 definitions, and any task without a recorded `trigger_source` stays `unknown` (never inferred from chat or timestamps).
 
 ## Missing data and coverage
 

@@ -33,10 +33,11 @@ blocked_reason: (none)
 | `updated_at` | 是 | 最近一次状态变更时间，ISO 8601 UTC，必须单调递增 |
 | `head_sha` | 是 | 当前审查 / 验证对应的完整 commit SHA；无则写 `(none)` |
 | `blocked_reason` | 是 | 阻塞原因；正常时写 `(none)`，进入 `BLOCKED` / `NEEDS_HUMAN_DECISION` 时必填 |
+| `trigger_source` | 否 | 可选；记录本次派发或接续的触发来源与交接方式：`post_verify_auto`（主分支复验后自主接续）、`owner_prompt`（所有者要求继续）、`manual_handoff`（人工转贴/启动执行会话）、`decision_unblock`（人工决策解除阻塞）。缺省合法，未记录按 `unknown` 处理，不得从聊天推断；旧登记块无需回填 |
 
 ## 使用规则
 
-1. 派发前先写入登记块，再列出所有开放 PR 的变更文件并检查与 `locked_paths` 是否相交；相交则整个派发失败。
+1. 建单或派发前，先核对全部开放 Issue 与开放 PR：检查已有登记块的 `locked_paths`、开放 PR 变更文件，以及**尚未写入登记块的开放 Issue**（按目标、基线与「可改路径」重叠核查，尽早暴露并行会话重复建单）；确认无重复后再写入登记块。与已有活动锁或开放 PR 路径相交则整个派发失败；发现未写登记块的重复开放 Issue 时，先合并或取消重复单再派发。
 2. 状态变化时更新 `status`、`updated_at`，必要时更新 `pr` 与 `head_sha`；旧值不保留在同一块里，历史通过 Issue 评论追溯。
 3. 只有 `VERIFIED` / `CANCELED` 才把登记块标记为释放（`status` 改为对应值并写 `blocked_reason: (none)`）；`FAILED` 与状态未知保持锁定并写明原因。
 4. 扩大 `locked_paths` 必须先在 Issue 评论说明并重新做冲突检查；不得静默修改。
