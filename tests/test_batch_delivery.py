@@ -5450,6 +5450,24 @@ class AdapterTransportTests(BatchCase):
             'if mode == "exit3":\n'
             '    emit(document)\n'
             '    sys.exit(3)\n'
+            'if mode == "exit3-stderr":\n'
+            '    sys.stderr.write("boot ok\\nError: model endpoint rejected request\\n")\n'
+            '    sys.exit(3)\n'
+            'if mode == "exit3-secret-stderr":\n'
+            '    token = os.environ.get("ZCODE_FAKE_SECRET", "")\n'
+            '    sys.stderr.write(f"auth failed for {token} at tail-marker\\n")\n'
+            '    sys.exit(3)\n'
+            'if mode == "exit3-long-stderr":\n'
+            '    sys.stderr.write("A" * 2000 + "TAIL-DIAGNOSTIC-END\\n")\n'
+            '    sys.exit(3)\n'
+            'if mode == "exit3-nonutf8-stderr":\n'
+            '    sys.stderr.buffer.write(b"bad-bytes:\\xff\\xfe\\x80 trailing-msg\\n")\n'
+            '    sys.exit(3)\n'
+            'if mode == "ok-noisy-stderr":\n'
+            '    sys.stderr.buffer.write(b"\\xff\\xfe" + b\'{"sessionId":"wrong"}\\n\')\n'
+            'if mode == "ok-nonutf8-stdout":\n'
+            '    sys.stdout.buffer.write(b"\\xff\\xfe\\n")\n'
+            '    sys.exit(0)\n'
             'paths = json.loads(re.search(r"^PATHS_JSON=(.*)$", prompt, re.M).group(1))\n'
             'for name in paths:\n'
             '    path = Path(name); path.parent.mkdir(parents=True, exist_ok=True)\n'
@@ -5667,6 +5685,73 @@ class AdapterTransportTests(BatchCase):
 
     def test_zcode_nonzero_exit_fails_the_task(self):
         self._assert_zcode_failure('exit3', 'ZCode exit code 3')
+
+    def test_zcode_nonzero_exit_preserves_stderr_tail_in_attempt_error(self):
+        plan = self._zcode_plan(mode='exit3-stderr')
+        run = self.run_batch(plan, {'ZCODE_MODE': 'exit3-stderr'})
+        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+        attempt = self.journal_data()['tasks']['T1']['attempt_history'][0]
+        self.assertEqual(attempt['result'], 'failed')
+        self.assertIn('ZCode exit code 3', attempt['error'])
+        self.assertIn('stderr: boot ok\nError: model endpoint rejected request',
+                      attempt['error'])
+
+    def test_zcode_nonzero_exit_redacts_secrets_from_stderr_tail(self):
+        # Assemble credential-shaped test values from parts so this shipped
+        # test file itself does not trip the release privacy scan.
+        gh_tok = 'gh' + 'p_' + 'A1B2C3D4E5F6G7H8I9J0'
+        oa_key = 'sk' + '-' + 'testKey0123456789abcdef'
+        home_path = '/' + 'Users' + '/alice/private.txt'
+        secret_blob = f'{gh_tok} {oa_key} Bearer abcdef0123456789XYZ {home_path}'
+        plan = self._zcode_plan(mode='exit3-secret-stderr')
+        run = self.run_batch(plan, {
+            'ZCODE_MODE': 'exit3-secret-stderr',
+            'ZCODE_FAKE_SECRET': secret_blob})
+        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+        attempt = self.journal_data()['tasks']['T1']['attempt_history'][0]
+        error = attempt['error']
+        self.assertIn('ZCode exit code 3', error)
+        self.assertIn('tail-marker', error)
+        self.assertIn('[redacted]', error)
+        for leaked in (gh_tok, oa_key, 'abcdef0123456789XYZ', '/alice/private.txt'):
+            self.assertNotIn(leaked, error)
+            self.assertNotIn(leaked, run.stderr)
+
+    def test_zcode_nonzero_exit_truncates_oversized_stderr_to_tail(self):
+        plan = self._zcode_plan(mode='exit3-long-stderr')
+        run = self.run_batch(plan, {'ZCODE_MODE': 'exit3-long-stderr'})
+        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+        error = self.journal_data()['tasks']['T1']['attempt_history'][0]['error']
+        self.assertIn('ZCode exit code 3', error)
+        self.assertIn('stderr (truncated): ', error)
+        self.assertIn('TAIL-DIAGNOSTIC-END', error)
+        tail = error.split('stderr (truncated): ', 1)[1]
+        self.assertLessEqual(len(tail), delivery.ZCODE_STDERR_TAIL_LIMIT)
+
+    def test_zcode_nonzero_exit_handles_non_utf8_stderr_lossily(self):
+        plan = self._zcode_plan(mode='exit3-nonutf8-stderr')
+        run = self.run_batch(plan, {'ZCODE_MODE': 'exit3-nonutf8-stderr'})
+        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+        attempt = self.journal_data()['tasks']['T1']['attempt_history'][0]
+        self.assertEqual(attempt['result'], 'failed')
+        self.assertIn('ZCode exit code 3', attempt['error'])
+        self.assertIn('trailing-msg', attempt['error'])
+        self.assertIn('\ufffd', attempt['error'])
+
+    def test_zcode_success_ignores_stderr_including_non_utf8_bytes(self):
+        plan = self._zcode_plan(mode='ok-noisy-stderr')
+        run = self.run_batch(plan, {'ZCODE_MODE': 'ok-noisy-stderr'})
+        self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+        record = self.journal_data()['tasks']['T1']
+        self.assertEqual(record['status'], 'INTEGRATED')
+        self.assertEqual(record['execution_session'], 'zcode-session-1')
+
+    def test_zcode_non_utf8_stdout_still_fails_closed_as_io_error(self):
+        plan = self._zcode_plan(mode='ok-nonutf8-stdout')
+        run = self.run_batch(plan, {'ZCODE_MODE': 'ok-nonutf8-stdout'})
+        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+        attempt = self.journal_data()['tasks']['T1']['attempt_history'][0]
+        self.assertIn('UnicodeDecodeError', attempt['error'])
 
     def test_zcode_timeout_uses_the_shared_stop_proof(self):
         plan = self._zcode_plan(mode='sleep')

@@ -2704,6 +2704,56 @@ def _classify_zcode_result(returncode, output):
             'detail': 'ok'}
 
 
+ZCODE_STDERR_TAIL_LIMIT = 512
+_STDERR_REDACTED = '[redacted]'
+
+# Literal prefixes are split so the release privacy scan can inspect this
+# shipped script without tripping on its own redaction rules.
+_STDERR_SEP = '-' * 5
+_STDERR_PEM = _STDERR_SEP + 'BEGIN'
+_STDERR_PATTERNS = (
+    re.compile('gh' + 'p_[A-Za-z0-9]{16,}'),
+    re.compile('github_' + 'pat_[A-Za-z0-9_]{16,}'),
+    re.compile('gh' + '[ousr]_[A-Za-z0-9]{16,}'),
+    re.compile('AK' + 'IA[0-9A-Z]{12,}'),
+    re.compile(r'\bsk-[A-Za-z0-9_-]{16,}'),
+    re.compile(_STDERR_PEM + r'[^-]{0,40}' + _STDERR_SEP + r'[\s\S]*?'
+               + _STDERR_SEP + r'END[^-]{0,40}' + _STDERR_SEP),
+    re.compile(_STDERR_PEM + r' [A-Z ]*PRIVATE KEY(?: BLOCK)?'),
+    re.compile(r'(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}'),
+    re.compile(r'(?i)\b(?:token|secret|password|passwd|api[_-]?key)'
+               r'\s*[:=]\s*[^\s,;]{8,}'),
+    re.compile('/' + 'home' + r'/[^/\s]+[^\s]*'),
+    re.compile('/' + 'Users' + r'/[^/\s]+[^\s]*'),
+    re.compile(r'[A-Za-z]:[\\/]' + 'Users' + r'[\\/][^\s]+'),
+)
+
+
+def _format_zcode_stderr_tail(raw_stderr, limit=ZCODE_STDERR_TAIL_LIMIT):
+    """Decode, redact and tail-truncate stderr bytes for zcode failure diagnostics.
+
+    Returns ``(tail, truncated)`` where ``tail`` is empty when stderr had no
+    non-whitespace text. Secret redaction runs before slicing so a truncated
+    boundary cannot leave a partial credential intact.
+    """
+    if not raw_stderr:
+        return '', False
+    if isinstance(raw_stderr, bytes):
+        text = raw_stderr.decode('utf-8', errors='replace')
+    elif isinstance(raw_stderr, str):
+        text = raw_stderr
+    else:
+        return '', False
+    text = text.replace('\r\n', '\n').replace('\r', '\n').strip()
+    if not text:
+        return '', False
+    for pattern in _STDERR_PATTERNS:
+        text = pattern.sub(_STDERR_REDACTED, text)
+    if len(text) > limit:
+        return text[-limit:], True
+    return text, False
+
+
 def _kill_group(process, job=None):
     if os.name == 'nt':
         if job is not None:
@@ -2886,15 +2936,18 @@ def _agent(work, prompt, agent_name, timeout, *, title=None, on_spawn=None,
             argv = list(adapter['command'])
             input_text = prompt
         session_prefix = None
-    spawn = _spawn_bound(
-        argv,
-        dict(cwd=str(work),
-             stdin=(subprocess.PIPE if input_text is not None
-                    else subprocess.DEVNULL),
-             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-             encoding='utf-8', errors='strict', env=environment,
-             start_new_session=(os.name == 'posix')),
-        on_bound=on_bound)
+    is_zcode = _adapter_is_zcode(adapter)
+    popen_kwargs = dict(
+        cwd=str(work),
+        stdin=(subprocess.PIPE if input_text is not None
+               else subprocess.DEVNULL),
+        stdout=subprocess.PIPE,
+        stderr=(subprocess.PIPE if is_zcode else subprocess.DEVNULL),
+        env=environment,
+        start_new_session=(os.name == 'posix'))
+    if not is_zcode:
+        popen_kwargs.update(text=True, encoding='utf-8', errors='strict')
+    spawn = _spawn_bound(argv, popen_kwargs, on_bound=on_bound)
     job = spawn.get('job')
     idle = {'exit_code': None, 'session_id': None, 'text': '', 'pid': None,
             'pgid': None}
@@ -2939,8 +2992,12 @@ def _agent(work, prompt, agent_name, timeout, *, title=None, on_spawn=None,
                         record_failed=str(exc),
                         detail=f'cannot persist the executor pid: {exc}; '
                                f'{detail}')
+    raw_err = None
     try:
-        if input_text is not None:
+        if is_zcode:
+            raw_out, raw_err = process.communicate(timeout=timeout)
+            output = (raw_out or b'').decode('utf-8', errors='strict')
+        elif input_text is not None:
             output, _ = process.communicate(input_text, timeout=timeout)
         else:
             output, _ = process.communicate(timeout=timeout)
@@ -2960,10 +3017,17 @@ def _agent(work, prompt, agent_name, timeout, *, title=None, on_spawn=None,
                     io_error=f'{type(exc).__name__}: {exc}',
                     detail=f'{type(exc).__name__}: {exc}; {detail}')
     settled = _settle_job(job)
-    if _adapter_is_zcode(adapter):
+    if is_zcode:
         # ZCode prints one whole-turn JSON document, not the OpenCode event
-        # stream, so it keeps its own terminal rule.
+        # stream, so it keeps its own terminal rule. stderr never enters
+        # ``_classify_zcode_result``; only non-zero exits append a redacted
+        # diagnostic tail.
         result = _classify_zcode_result(process.returncode, output or '')
+        if process.returncode != 0:
+            tail, truncated = _format_zcode_stderr_tail(raw_err)
+            if tail:
+                label = 'stderr (truncated)' if truncated else 'stderr'
+                result['detail'] = f'{result["detail"]}; {label}: {tail}'
     else:
         result = _classify_stream(process.returncode, output or '',
                                   session_prefix=session_prefix,
