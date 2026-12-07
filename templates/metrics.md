@@ -1,6 +1,6 @@
 # Delivery Metrics
 
-> Filled in once per project, before anyone quotes a number. It defines **what is measured and from which recorded events**, so two people reading the same task library get the same figure.
+> Filled in once per project, before anyone quotes a number. It defines **what is measured and from which recorded events**, so two people reading the same event stream get the same figure.
 >
 > **What these numbers are not:** they are not a ranking of agents, people, models or runtimes. A metric calculated on four tasks, over two weeks, with a third of its events missing says nothing about who is "better". Any comparison must carry the sample size, the window and the missing rate that produced it — quoting a rate without them is a defect, not a summary.
 >
@@ -34,11 +34,11 @@
 - **Ratio:** numerator / sample, reported with four decimals; `0.6667` means 4 of 6.
 - **Headline value:** for durations and round counts `value` is the **median**; `detail` carries mean / p90 / max / total. For ratios `value` is the rate. The unit is always printed next to the value.
 - **Regression observation:** a merge is only counted after `--regression-window-days` (default `14`) have passed inside the window; a merge still inside its observation period is `missing`, not "clean".
-- **Retry cap:** 3 review-fix rounds, read from `.orchestration/config.json` `retry_cap`. Rounds at or above the cap are counted separately in `detail.at_or_above_cap`.
+- **Retry cap:** 3 review-fix rounds by default (configurable via `--retry-cap` on the CLI or the project workflow config). Rounds at or above the cap are counted separately in `detail.at_or_above_cap`.
 
 ## Metric definitions
 
-Events come from the task carrier (`github`: the event names recorded in the Issue / PR timeline) or from an explicit JSON event sample passed as the positional `source` (`python scripts/report_metrics.py <events.json>`). The retired `local` SQLite task library is historical only: it is readable on Release `v2.0.0`, not on this mainline. Only the events named here are read.
+Events come from a JSON event stream passed as the positional `source` (`python scripts/report_metrics.py <events.json>`) — exported from the `github` Issue / PR timeline or supplied as a fixture — or from the fixed synthetic `--gold-sample`. Retired SQLite task libraries (`.sqlite3` / `.db` / `.sqlite`) are no longer supported on this mainline and are refused with exit code `2`. Only the events named here are read.
 
 | ID | Metric | Unit | Start event | End event | Timezone | Exclusions | Missing handling | Sample / eligibility |
 |----|--------|------|-------------|-----------|------------|------------------|----------------------|
@@ -76,7 +76,7 @@ Per-metric `status`:
 | `no_data` | No eligible task in the window | `no data` (never `0`) |
 | `unknown` | The source does not record the events this metric needs | `unknown` + the missing collection item |
 
-`collection` in the report states, per record kind, whether the source can produce it. A historical `local` task library (Release `v2.0.0` only) records `resource` conflicts and records rejected path locks as a `CONFLICT_RECORDED` event (`data.kind=path`) when `task dispatch` refuses; a `task ready` preflight refusal is written as `PATH_PREFLIGHT_REFUSED` for audit and is not counted by M4. It does **not** record checks, acceptance rows or regressions, so those metrics report `unknown` there — never a fabricated `0`. On this mainline `github` is the only carrier; it can supply all five from the PR timeline once wired, and until then an event sample is the only source.
+`collection` in the report states, per record kind, whether the source can produce it. A JSON event stream declares which kinds it collects via `collects`; a source that records rejected path locks emits a `CONFLICT_RECORDED` event (`data.kind=path`), while a path preflight refusal is written as `PATH_PREFLIGHT_REFUSED` for audit only and is not counted by M4. Any record kind not collected by the source stays `unknown` — never a fabricated `0`. On this mainline `github` is the only carrier; it can supply all five once Issue / PR timeline events are exported into the JSON event stream, and until then an explicit JSON event sample (or `--gold-sample`) is the only source.
 
 ## Report contract
 
@@ -86,7 +86,7 @@ Per-metric `status`:
 |-----|------|---------|
 | `schema_version` | string | `1.0` — bumped when a field changes meaning |
 | `generated_at` | string | ISO-8601 UTC |
-| `source` | object | `kind` (`sqlite` / `fixture`), `path`, `label` |
+| `source` | object | `kind` (`fixture`), `path`, `label` |
 | `window` | object | `start`, `end`, `timezone` (`UTC`), `derived` (bool) |
 | `dataset` | object | `tasks`, `tasks_with_events`, `events`, `records_ignored`, `naive_timestamps` |
 | `collection` | object | `checks`, `path_conflicts`, `resource_conflicts`, `regressions`, `acceptances` → `supported` / `unsupported` |
@@ -96,7 +96,7 @@ Per-metric `status`:
 
 `value` is `null` when `status` is `no_data` or `unknown`; `coverage` is `0.0`, never null. Exit code is `0` for a successful report (including `no data`) and `2` for an unreadable source — a report with no data is a result, not an error.
 
-Input shape (the JSON event sample; a task library is read from the same event vocabulary):
+Input shape (JSON event stream):
 
 | Level | Keys | Rules |
 |-------|------|-------|
@@ -104,7 +104,7 @@ Input shape (the JSON event sample; a task library is read from the same event v
 | `tasks[]` | `id`, `created_at`, `status` | Only `id` is used; the rest is context for a human reader |
 | `events[]` | `task_id`, `at`, `action`, `from_status`, `to_status`, `data`, `ref` | `at` is ISO-8601 (naive means UTC and is counted); `data` carries only the fields listed in the event vocabulary; `ref` is an evidence locator, never message text |
 
-A task library is read with the same field names (`events.action`, `from_status`, `to_status`, `at`, `data_json`), plus `resource_lock_events` rows of type `LOCK_DENIED_CONFLICT` for resource conflicts. The `note` column is never read.
+SQLite task libraries (`.sqlite3` / `.db` / `.sqlite`) are retired and refused with exit code `2`. Free-text fields such as `note` are never read or emitted.
 
 ## Gold sample
 
@@ -244,7 +244,7 @@ Reproduce it with `python scripts/report_metrics.py --gold-sample --since 2026-0
 ## Limits
 
 - **Small samples by construction.** A project with a dozen tasks has a dozen samples at best; the numbers describe that project's last few weeks, not the quality of an agent or a model.
-- **Not every metric is collected yet.** Checks, acceptance rows and regression reports are read only when a source records them. On the historical `local` task library they are `unknown`; `github` needs the PR timeline wired before those three become `ok`. The report says so instead of reporting a comfortable `0`.
+- **Not every metric is collected yet.** Checks, acceptance rows and regression reports are read only when the JSON event stream records them; `github` needs Issue / PR timeline events exported into this event vocabulary before those kinds become `ok`. The report says `unknown` instead of reporting a comfortable `0`.
 - **Durations are wall-clock.** A task waiting overnight and a task waiting on a slow reviewer both count as hours. Do not convert them into "effort".
 - **Window choice moves the numbers.** A window that ends right after a batch of merges understates regressions; one that starts mid-task understates elapsed time. Always print the window with the value.
 - **The definitions are a product decision.** Changing a start / end event or an exclusion changes every historical figure; record the change here, with the date, before the next report is quoted.

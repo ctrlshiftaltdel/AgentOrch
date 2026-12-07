@@ -8,7 +8,7 @@ metric needs is "missing" (not fast, not passing), a record kind the source does
 not collect is "unknown" (not zero conflicts), and event notes / prompt text
 never reach the output.
 """
-import importlib.util, json, sqlite3, subprocess, sys, tempfile, unittest
+import ast, importlib.util, json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'report_metrics.py'
@@ -289,130 +289,126 @@ class PrivacyTests(unittest.TestCase):
         self.assertNotIn(self.SECRET, report.render(payload))
 
 
-class SqliteSourceTests(unittest.TestCase):
-    """The reader works on a real task-library shape and stays read-only."""
+class JsonEventStreamTests(unittest.TestCase):
+    """JSON event-stream ingestion covers M4 conflicts, audit events, privacy, and SQLite retirement."""
 
-    def build(self, root):
-        path = Path(root) / 'state.sqlite3'
-        con = sqlite3.connect(path)
-        con.executescript('''
-        CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '');
-        CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL,
-          at TEXT NOT NULL, action TEXT NOT NULL, from_status TEXT, to_status TEXT,
-          note TEXT NOT NULL DEFAULT '', data_json TEXT NOT NULL DEFAULT '{}');
-        CREATE TABLE resource_lock_events(event_id INTEGER PRIMARY KEY AUTOINCREMENT,
-          event_type TEXT NOT NULL, at TEXT NOT NULL, actor TEXT, task_id TEXT,
-          resource_id TEXT, mode TEXT, prev_state TEXT, new_state TEXT,
-          reason TEXT, evidence_ref TEXT);
-        ''')
-        con.execute("INSERT INTO tasks(id,title) VALUES('T-1','demo')")
-        rows = [
-            ('T-1', '2026-01-02T09:00:00Z', 'STATUS_CHANGED', 'PLANNED', 'READY', ''),
-            ('T-1', '2026-01-02T09:05:00Z', 'TASK_DISPATCHED', 'READY', 'DISPATCHED', ''),
-            ('T-1', '2026-01-02T11:00:00Z', 'STATUS_CHANGED', 'MASTER_REVIEW', 'APPROVED', 'ok'),
+    def build_stream(self, root, extra_events=(), collects=None):
+        path = Path(root) / 'events.json'
+        events = [
+            ev('T-1', '2026-01-02T09:00:00Z', from_status='PLANNED', to_status='READY'),
+            ev('T-1', '2026-01-02T09:05:00Z', action='TASK_DISPATCHED',
+               from_status='READY', to_status='DISPATCHED'),
+            ev('T-1', '2026-01-02T10:00:00Z', action='WORKSPACE_UPDATED',
+               note=PrivacyTests.SECRET),
+            ev('T-1', '2026-01-02T11:00:00Z', from_status='MASTER_REVIEW', to_status='APPROVED'),
+            *extra_events,
         ]
-        for row in rows:
-            con.execute('INSERT INTO events(task_id,at,action,from_status,to_status,note) '
-                        'VALUES(?,?,?,?,?,?)', row)
-        con.execute("INSERT INTO events(task_id,at,action,note) VALUES('T-1',"
-                    "'2026-01-02T10:00:00Z','WORKSPACE_UPDATED','"
-                    + PrivacyTests.SECRET + "')")
-        con.execute("INSERT INTO resource_lock_events(event_type,at,task_id,resource_id,mode) "
-                    "VALUES('LOCK_DENIED_CONFLICT','2026-01-02T09:04:00Z','T-1','db:test','exclusive')")
-        con.commit()
-        con.close()
+        payload = {
+            'schema_version': 1,
+            'label': 'stream-sample',
+            'collects': collects if collects is not None else {
+                'checks': False,
+                'path_conflicts': True,
+                'resource_conflicts': True,
+                'regressions': False,
+                'acceptances': False,
+            },
+            'tasks': [{'id': 'T-1'}],
+            'events': events,
+        }
+        path.write_text(json.dumps(payload), encoding='utf-8')
         return path
 
-    def test_reads_a_task_library_and_counts_resource_conflicts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = self.build(tmp)
-            result = report.load_sqlite(path)
-            payload = report_for(result)
-        self.assertEqual(result['kind'], 'sqlite')
-        self.assertEqual(payload['dataset']['tasks_with_events'], 1)
-        m4 = metric(payload, 'M4')
-        self.assertEqual(m4['detail']['resource'], 1)
-        self.assertEqual(m4['detail']['path'], 0)
-        # A legacy library predates the path event: the kind stays uncollected
-        # (unknown, never a fabricated 0) until the library really holds one.
-        self.assertEqual(m4['status'], 'unknown')
-        self.assertEqual(payload['collection']['path_conflicts'], 'unsupported')
-        self.assertEqual(payload['collection']['checks'], 'unsupported')
+    def test_no_sqlite_imports_or_loaders_in_report_metrics(self):
+        tree = ast.parse(SCRIPT.read_text(encoding='utf-8'))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertNotIn('sqlite3', alias.name)
+            elif isinstance(node, ast.ImportFrom):
+                self.assertNotIn('sqlite3', node.module or '')
+        self.assertFalse(hasattr(report, 'load_sqlite'))
+        self.assertFalse(hasattr(report, 'SQLITE_COLLECTION'))
 
-    def test_path_conflict_event_makes_the_kind_collected(self):
-        # The library really carries a refused-dispatch record, so the source
-        # now collects path conflicts; the report must say so instead of
-        # marking the kind unsupported while it counts the event.
+    def test_m4_counts_path_and_resource_conflicts_from_json_stream(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = self.build(tmp)
-            con = sqlite3.connect(path)
-            try:
-                con.execute(
-                    "INSERT INTO events(task_id,at,action,data_json) "
-                    "VALUES('T-1','2026-01-02T09:06:00Z','CONFLICT_RECORDED',?)",
-                    (json.dumps({'kind': 'path', 'phase': 'dispatch',
-                                 'conflicts': [{'path': 'src/', 'held_path': 'src/',
-                                                'holder_task': 'T-0'}]}),))
-                con.commit()
-            finally:
-                con.close()
-            result = report.load_sqlite(path)
-            payload = report_for(result)
+            path = self.build_stream(tmp, extra_events=[
+                ev('T-1', '2026-01-02T09:04:00Z', action='CONFLICT_RECORDED',
+                   kind='resource', resource_id='db:test'),
+                ev('T-1', '2026-01-02T09:06:00Z', action='CONFLICT_RECORDED',
+                   kind='path', phase='dispatch',
+                   conflicts=[{'path': 'src/', 'held_path': 'src/', 'holder_task': 'T-0'}]),
+            ])
+            dataset = report.load_fixture(path)
+            payload = report_for(dataset)
+        self.assertEqual(dataset['kind'], 'fixture')
+        self.assertEqual(payload['dataset']['tasks_with_events'], 1)
         self.assertEqual(payload['collection']['path_conflicts'], 'supported')
+        self.assertEqual(payload['collection']['resource_conflicts'], 'supported')
+        self.assertEqual(payload['collection']['checks'], 'unsupported')
         m4 = metric(payload, 'M4')
         self.assertEqual(m4['status'], 'ok')
         self.assertEqual(m4['detail']['path'], 1)
         self.assertEqual(m4['detail']['resource'], 1)
         self.assertEqual(m4['value'], 2)
+        self.assertNotIn(PrivacyTests.SECRET, json.dumps(payload, ensure_ascii=False))
+        self.assertNotIn(PrivacyTests.SECRET, report.render(payload))
 
-    def test_ready_preflight_refusal_is_not_a_dispatch_conflict(self):
-        # `task ready` records its own event. It is a known action (so it is not
-        # an ignored record) but it is not a CONFLICT_RECORDED: M4 stays
-        # unknown on this library rather than counting a preflight refusal.
+    def test_ready_preflight_refusal_is_audit_only_and_excluded_from_m4(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = self.build(tmp)
-            con = sqlite3.connect(path)
-            try:
-                con.execute(
-                    "INSERT INTO events(task_id,at,action,data_json) "
-                    "VALUES('T-1','2026-01-02T09:06:00Z','PATH_PREFLIGHT_REFUSED',?)",
-                    (json.dumps({'kind': 'path', 'phase': 'ready',
-                                 'conflicts': [{'path': 'src/', 'held_path': 'src/',
-                                                'holder_task': 'T-0'}]}),))
-                con.commit()
-            finally:
-                con.close()
-            result = report.load_sqlite(path)
-            payload = report_for(result)
-        self.assertEqual(result['records_ignored'], 0)
+            path = self.build_stream(
+                tmp,
+                extra_events=[
+                    ev('T-1', '2026-01-02T09:04:00Z', action='CONFLICT_RECORDED',
+                       kind='resource', resource_id='db:test'),
+                    ev('T-1', '2026-01-02T09:06:00Z', action='PATH_PREFLIGHT_REFUSED',
+                       kind='path', phase='ready',
+                       conflicts=[{'path': 'src/', 'held_path': 'src/', 'holder_task': 'T-0'}]),
+                ],
+                collects={
+                    'checks': False,
+                    'path_conflicts': False,
+                    'resource_conflicts': True,
+                    'regressions': False,
+                    'acceptances': False,
+                },
+            )
+            dataset = report.load_fixture(path)
+            payload = report_for(dataset)
+        self.assertEqual(dataset['records_ignored'], 0)
         self.assertEqual(payload['collection']['path_conflicts'], 'unsupported')
         m4 = metric(payload, 'M4')
         self.assertEqual(m4['detail']['path'], 0)
+        self.assertEqual(m4['detail']['resource'], 1)
         self.assertEqual(m4['status'], 'unknown')
         self.assertIsNone(m4['value'])
 
     def test_unknown_action_counts_are_reported_as_ignored_records(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = self.build(tmp)
-            con = sqlite3.connect(path)
-            try:
-                con.execute("INSERT INTO events(task_id,at,action) "
-                            "VALUES('T-1','2026-01-02T12:00:00Z','MADE_UP_ACTION')")
-                con.commit()
-            finally:
-                con.close()
-            result = report.load_sqlite(path)
-        self.assertEqual(result['records_ignored'], 1)
+            path = self.build_stream(tmp, extra_events=[
+                ev('T-1', '2026-01-02T12:00:00Z', action='MADE_UP_ACTION'),
+            ])
+            dataset = report.load_fixture(path)
+        self.assertEqual(dataset['records_ignored'], 1)
 
-    def test_cli_runs_against_a_task_library(self):
+    def test_cli_runs_against_json_event_stream_read_only(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = self.build(tmp)
+            path = self.build_stream(tmp)
             before = path.read_bytes()
             result = cli(str(path), *JAN)
             after = path.read_bytes()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('source: sqlite', result.stdout)
-        self.assertEqual(before, after, 'the report must not modify the task library')
+        self.assertIn('source: fixture', result.stdout)
+        self.assertEqual(before, after, 'the report must not modify the event sample')
+        self.assertNotIn(PrivacyTests.SECRET, result.stdout)
+
+    def test_sqlite_sources_are_explicitly_rejected_with_exit_two(self):
+        for name in ('state.sqlite3', 'legacy.db', 'archive.sqlite', 'UPPER.SQLITE3'):
+            result = cli(name, *JAN)
+            self.assertEqual(result.returncode, 2, name)
+            self.assertIn('ERROR', result.stderr)
+            self.assertIn('retired', result.stderr.lower())
+            self.assertIn('--gold-sample', result.stderr)
 
 
 class MetricsTemplateTests(unittest.TestCase):
@@ -443,7 +439,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(payload['metrics']), 7)
 
     def test_missing_source_exits_two(self):
-        result = cli('does-not-exist.sqlite3', *JAN)
+        result = cli('does-not-exist.json', *JAN)
         self.assertEqual(result.returncode, 2)
         self.assertIn('ERROR', result.stderr)
 
