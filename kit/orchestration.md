@@ -331,7 +331,7 @@ G1 的“逐条验收”以**证据矩阵**记账：每条验收标准（AC）�
 |------|--------------------|------------------|
 | `L0` | 仅 `docs/` 下的 Markdown / 文本 / 图片（`L2` 列出的文件除外）、`release/README.md`、`assets/`，以及除 `AGENTS.md` / `VERSION.md` / `LICENSE.md` / `README.md` 外的根 `*.md` | 结构、范围与链接等自动检查；不要求第二模型审查；必需检查仍必须真实通过 |
 | `L1` | 其余可执行 / 配置路径：未列入 `L2` 的 `scripts/*.py`、`tests/`、`.github/` 非 workflow 文件、`pyproject.toml`、`README.md`、其他根文档等 | 相关增量检查 + 对批次最终 Diff 的一次独立审查 |
-| `L2` | `AGENTS.md`、`kit/`、`editions/`、`templates/`、`docs/PROJECT.md`、`docs/PLAN.md`、`docs/orchestration.md`、`.github/workflows/`、`release/`（`release/README.md` 除外）、`VERSION.md`、`scripts/orchestrator.py`、`scripts/validate_kit.py`、`scripts/build_release.py`、`scripts/check_drift.py`、`scripts/check_scope.py`、`scripts/verification_profile.py`、`scripts/autonomous_delivery.py`、`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`scripts/agent_selection/`、`scripts/update_agentorch/`、`scripts/self_improvement/` | 独立审查 + 相关负向场景 + 完整回归 |
+| `L2` | `AGENTS.md`、`kit/`、`editions/`、`templates/`、`docs/PROJECT.md`、`docs/PLAN.md`、`docs/orchestration.md`、`.github/workflows/`、`release/`（`release/README.md` 除外）、`VERSION.md`、`scripts/orchestrator.py`、`scripts/validate_kit.py`、`scripts/build_release.py`、`scripts/check_drift.py`、`scripts/check_scope.py`、`scripts/verification_profile.py`、`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`scripts/agent_selection/`、`scripts/update_agentorch/`、`scripts/self_improvement/` | 独立审查 + 相关负向场景 + 完整回归 |
 | `L3` | 凭据 / 密钥形态的路径（`.env`、`.env.*`（`.env.example` 除外）、`*secret*`、`*token*`、`*.pem`、`*.key`、`credentials*`），或删除 `LICENSE.md` | 人工授权；未获授权不得推送或合并 |
 
 判定规则：

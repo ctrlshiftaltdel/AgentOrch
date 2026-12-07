@@ -5,10 +5,12 @@ documents, so the runner itself has to be tested: a scenario that crashes must
 be recorded and must not end the run, and the exit code has to tell "all gates
 held" apart from "a gate failed" and from "the runner could not run at all".
 """
+import ast
 import contextlib
 import importlib.util
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -93,6 +95,28 @@ class RegistryTests(unittest.TestCase):
         for item in runner.SCENARIOS:
             self.assertIn(f'| {item.id} |', text,
                           f'{item.id} is missing from {runner.SCENARIO_DOC}')
+        doc_ids = re.findall(r'^\|\s*([A-E]\d+)\s*\|', text, re.M)
+        self.assertEqual(doc_ids, runner.scenario_ids(),
+                         f'scenario IDs in {runner.SCENARIO_DOC} diverged from registry')
+
+    def test_scenarios_do_not_import_or_call_orchestrator_or_sqlite(self):
+        paths = [SCRIPT, *sorted((SCRIPT.parent / 'delivery_scenarios').glob('*.py'))]
+        for path in paths:
+            source = path.read_text(encoding='utf-8')
+            tree = ast.parse(source, filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertNotIn('sqlite', alias.name.lower(), str(path))
+                        self.assertNotIn('orchestrator', alias.name.lower(), str(path))
+                elif isinstance(node, ast.ImportFrom):
+                    mod = (node.module or '').lower()
+                    self.assertNotIn('sqlite', mod, str(path))
+                    self.assertNotIn('orchestrator', mod, str(path))
+            self.assertNotIn('orchestrator.py', source,
+                             f'{path.name} still references orchestrator.py')
+            self.assertNotIn('sqlite3', source.lower(),
+                             f'{path.name} still references sqlite3')
 
 
 class FullRunTests(unittest.TestCase):
@@ -100,9 +124,7 @@ class FullRunTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workdir = tempfile.TemporaryDirectory()
         cls.vk = runner._load_module('test_validate_kit', runner.SCRIPTS / 'validate_kit.py')
-        cls.orch = runner._load_module('test_orchestrator', runner.SCRIPTS / 'orchestrator.py')
-        cls.results = runner.run_scenarios(runner.SCENARIOS, cls.workdir.name,
-                                           vk=cls.vk, orch=cls.orch)
+        cls.results = runner.run_scenarios(runner.SCENARIOS, cls.workdir.name, vk=cls.vk)
 
     @classmethod
     def tearDownClass(cls):
@@ -191,6 +213,11 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(report['totals']['passed'], 1)
         self.assertIn('Traceback', report['scenarios'][0]['error']['traceback'])
         self.assertIsNone(report['scenarios'][1]['error'])
+
+    def test_legacy_orch_keyword_is_ignored_without_loading_orchestrator(self):
+        results = runner.run_scenarios(
+            [scenario('L1', passing)], self.workdir.name, orch=object())
+        self.assertEqual([r.status for r in results], ['PASS'])
 
 
 class CommandLineTests(unittest.TestCase):

@@ -52,7 +52,7 @@
 - `scripts/build_release.py` 只在仓库中，不随包发布；它从 [`scripts/validate_kit.py`](../../scripts/validate_kit.py) 解析 `REQUIRED`，并导入 [`scripts/check_drift.py`](../../scripts/check_drift.py) 生成清单，不维护第二份文件列表。
 - `scripts/verification_impact/` 与 `scripts/verification_planner/` 是 AVE 的只读影子工具，当前不在 `REQUIRED` 中，属于 `implementation` / `仅仓库`；其对外契约在 [`docs/design/verification-impact-c-contract.md`](../design/verification-impact-c-contract.md) 与 [`docs/design/verification-planner-b-contract.md`](../design/verification-planner-b-contract.md)。
 - `scripts/verification_profile.py` 在 `REQUIRED` 中，随包发布；它只读取显式提供的证据，不自行读取宿主工具列表。
-- **批次交付实现（#250）**：`scripts/batch_delivery.py`（批次协调器参考实现，覆盖执行 / 验证 / 集成 / 审查 / PR / 合并 / 合并后验证 / 恢复）与 `scripts/delivery_risk.py`（按真实 Diff 计算 `L0`–`L3` 风险）连同 `templates/batch-delivery.md`（项目无关的使用指南）随下一个 Kit 发行包发布，经 `REQUIRED` 清单纳入；`tests/test_batch_delivery.py` 与 `tests/test_delivery_risk.py` 保持仓库专用，**不进入 `REQUIRED`**、不随发行包发布。本文件不为它们另立规则；`scripts/autonomous_delivery.py` 仍为仅仓库，除非发行清单改变。
+- **批次交付实现（#250）**：`scripts/batch_delivery.py`（批次协调器参考实现，覆盖执行 / 验证 / 集成 / 审查 / PR / 合并 / 合并后验证 / 恢复）与 `scripts/delivery_risk.py`（按真实 Diff 计算 `L0`–`L3` 风险）连同 `templates/batch-delivery.md`（项目无关的使用指南）随下一个 Kit 发行包发布，经 `REQUIRED` 清单纳入；`tests/test_batch_delivery.py` 与 `tests/test_delivery_risk.py` 保持仓库专用，**不进入 `REQUIRED`**、不随发行包发布。本文件不为它们另立规则。
 - `tests/fixtures/`、`tests/update_agentorch/test_report.py`、`tests/test_verification_impact.py`、`tests/test_verification_planner.py` 与 `tests/test_verification_profile.py` 属于 `implementation` / `仅仓库`；需要 `docs/` 夹具的测试不得加入 `REQUIRED`。
 - **旧项目隔离安装布局（受限）**：发行内容仍在包内扁平分布；隔离目标是把套件放入 `<宿主根>/agentorch/`。官方校验字节、专属干净 linked worktree、显式独占声明下的新安装可写；同来源且可重新认证的升级（安装器取回旧版官方 Release 并逐文件比对已安装内容）也可写。旧根布局只支持受限迁移切片：旧根与 APPLY 内重新获取并校验的官方历史 Release 逐字节一致、无本地修改、目标 `agentorch/` 不存在或为空时，只新增 `agentorch/` 并保留旧根原路径原字节，不移动、不删除；其他情况失败关闭。真实官方历史 Release 资产、真实下游与跨平台的跨进程回滚、普通非 linked worktree 与跨平台能力仍未完成，AC-9 未通过；本地清单不能独立证明归属。详见 [升级指南](../upgrade.md)。
 
@@ -65,7 +65,6 @@
 | 路径 | 用途 | 生命周期 | 唯一职责 / 权威位置 |
 |---|---|---|---|
 | [`docs/README.md`](../README.md) | `reference` | `ACTIVE` | 完整用户手册、安装 / 升级 / 排错与文档导航。规则以 `AGENTS.md`、`docs/orchestration.md` 为准，本文件不弱化。 |
-| [`docs/autonomous-delivery.md`](../autonomous-delivery.md) | `reference` | `ACTIVE` | 仅仓库；实验性 prepare-only 交付执行器（`scripts/autonomous_delivery.py`）的计划格式、审查/恢复门、安全假设、实测摘要与未完成项（自动合并未实现），不随发行包发布。 |
 | [`docs/PROJECT.md`](../PROJECT.md) | `authoritative` | `ACTIVE` | 本项目适配配置：`edition` 唯一权威、允许 / 禁改路径、验证命令、并发与本地工作流。 |
 | [`docs/PLAN.md`](../PLAN.md) | `authoritative` | `ACTIVE` | 设计目标权威：为什么做、做到什么程度、原则与边界。 |
 | [`docs/implementation-plan.md`](../implementation-plan.md) | `authoritative` | `ACTIVE` | 阶段目标、任务顺序、依赖与当前状态的唯一落点。 |
