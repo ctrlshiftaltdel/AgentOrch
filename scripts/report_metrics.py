@@ -13,15 +13,17 @@ references only:
 
 Sources:
 
-* a SQLite task library (``.orchestration/state.sqlite3``) opened read-only;
-* a JSON event sample (``--gold-sample`` reads the fixed sample embedded in
+* a JSON event sample passed as the positional ``source`` path;
+* ``--gold-sample`` (reads the fixed synthetic sample embedded in
   ``templates/metrics.md``).
 
+SQLite task libraries are retired and refused with exit code ``2``.
+
 Exit codes: ``0`` for a produced report (including "no data"), ``2`` when the
-source cannot be read.
+source cannot be read or is an unsupported SQLite file.
 """
 from pathlib import Path
-import argparse, json, sqlite3, sys
+import argparse, json, sys
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
@@ -45,23 +47,11 @@ KNOWN_ACTIONS = frozenset({
     CHECK_RECORDED, ACCEPTANCE_RECORDED, CONFLICT_RECORDED, PATH_PREFLIGHT_REFUSED,
     REGRESSION_REPORTED,
 })
-# Record kinds the report can consume. `local` task libraries carry the
-# resource-conflict subset, plus the path conflicts a refused dispatch now
-# writes; the rest stay `unknown` until a task records them, which is exactly
-# what the report must say instead of printing 0.
+# Record kinds the report can consume. Each JSON event sample declares which
+# kinds it collects via ``collects``; any uncollected kind stays ``unknown``
+# instead of being reported as 0.
 COLLECTION_KINDS = ('checks', 'path_conflicts', 'resource_conflicts',
                     'regressions', 'acceptances')
-SQLITE_COLLECTION = {
-    'checks': False,
-    # A refused dispatch writes CONFLICT_RECORDED kind=path, but libraries from
-    # before that event hold none: the flag stays False here and `load_sqlite`
-    # promotes it only when the dataset really carries a path conflict, so a
-    # library without one stays `unknown` instead of being reported as 0.
-    'path_conflicts': False,
-    'resource_conflicts': True,   # resource_lock_events LOCK_DENIED_CONFLICT
-    'regressions': False,
-    'acceptances': False,
-}
 PASS_FAIL = ('PASS', 'FAIL')
 AC_PASSING = ('PASS', 'NOT_APPLICABLE')
 REWORK_TARGETS = ('IN_PROGRESS', 'BLOCKED', 'FAILED')
@@ -199,61 +189,6 @@ def load_fixture(path):
     collection = {kind: bool(declared.get(kind, True)) for kind in COLLECTION_KINDS}
     return build_dataset('fixture', path, payload.get('label') or Path(path).name,
                          payload.get('tasks'), payload['events'], collection)
-
-
-def load_sqlite(path):
-    db = Path(path)
-    if not db.is_file():
-        raise SourceError(f'task library not found: {path}')
-    uri = f'file:{db.resolve().as_posix()}?mode=ro'
-    try:
-        con = sqlite3.connect(uri, uri=True)
-    except sqlite3.Error as exc:
-        raise SourceError(f'cannot open task library {path} read-only: {exc}')
-    con.row_factory = sqlite3.Row
-    try:
-        rows = con.execute(
-            'SELECT task_id, at, action, from_status, to_status, data_json FROM events ORDER BY id'
-        ).fetchall()
-        tasks = [{'id': r['id']} for r in con.execute('SELECT id FROM tasks').fetchall()]
-    except sqlite3.Error as exc:
-        con.close()
-        raise SourceError(f'task library {path} has no readable events/tasks table: {exc}')
-    raw = []
-    for row in rows:
-        try:
-            data = json.loads(row['data_json'] or '{}')
-        except ValueError:
-            data = {}
-        raw.append({
-            'task_id': row['task_id'], 'at': row['at'], 'action': row['action'],
-            'from_status': row['from_status'], 'to_status': row['to_status'],
-            'data': data if isinstance(data, dict) else {},
-            'ref': f'task/{row["task_id"]}',
-        })
-    collection = dict(SQLITE_COLLECTION)
-    # The event is the evidence: only a library that actually holds a path
-    # conflict is reported as collecting it. Older libraries keep the legacy
-    # False and stay `unknown`, never a fabricated 0.
-    if any(entry['action'] == CONFLICT_RECORDED
-           and str(entry['data'].get('kind') or '').lower() == 'path' for entry in raw):
-        collection['path_conflicts'] = True
-    try:
-        conflicts = con.execute(
-            "SELECT task_id, at, resource_id FROM resource_lock_events "
-            "WHERE event_type='LOCK_DENIED_CONFLICT'"
-        ).fetchall()
-    except sqlite3.Error:
-        conflicts = []
-        collection['resource_conflicts'] = False
-    for row in conflicts:
-        raw.append({
-            'task_id': row['task_id'], 'at': row['at'], 'action': CONFLICT_RECORDED,
-            'data': {'kind': 'resource', 'resource_id': row['resource_id']},
-            'ref': f'task/{row["task_id"]}/resource-lock',
-        })
-    con.close()
-    return build_dataset('sqlite', path, db.name, tasks, raw, collection)
 
 
 def gold_sample_text(root=GOLD_SAMPLE_TEMPLATE):
@@ -726,9 +661,9 @@ def render(report):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description='Read-only delivery metrics from task-library events and evidence references.')
+        description='Read-only delivery metrics from JSON event streams and evidence references.')
     parser.add_argument('source', nargs='?',
-                        help='task library (.sqlite3 / .db) or JSON event sample')
+                        help='JSON event sample (.json); SQLite task libraries are retired')
     parser.add_argument('--gold-sample', action='store_true',
                         help='use the fixed sample embedded in templates/metrics.md')
     parser.add_argument('--json', action='store_true', help='print the stable JSON report')
@@ -746,8 +681,11 @@ def main(argv=None):
             dataset = load_gold_sample()
         elif args.source:
             lowered = args.source.lower()
-            dataset = (load_sqlite(args.source) if lowered.endswith(('.sqlite3', '.db', '.sqlite'))
-                       else load_fixture(args.source))
+            if lowered.endswith(('.sqlite3', '.db', '.sqlite')):
+                raise SourceError(
+                    f'SQLite task libraries are retired and no longer supported ({args.source}); '
+                    'pass a JSON event sample (.json) or --gold-sample instead')
+            dataset = load_fixture(args.source)
         else:
             parser.error('a source path or --gold-sample is required')
         now = parse_bound(args.now, '--now') if args.now else datetime.now(timezone.utc)

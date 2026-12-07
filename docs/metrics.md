@@ -39,14 +39,14 @@ C1–C4 任一条不是 `PASS`，就**不能**声称 Master 已真实派发并�
 # 固定合成样本（含成功、失败、取消、阻塞、重试、缺事件）
 python scripts/report_metrics.py --gold-sample --since 2026-01-01 --until 2026-02-01
 
-# 真实 local 任务库（只读打开，不会改动数据库）
-python scripts/report_metrics.py .orchestration/state.sqlite3 --since 2026-01-01 --until 2026-02-01
+# JSON 事件流样本（只读打开，不会改动输入文件）
+python scripts/report_metrics.py events.json --since 2026-01-01 --until 2026-02-01
 
 # 机器可读：字段名与顺序稳定
-python scripts/report_metrics.py .orchestration/state.sqlite3 --json
+python scripts/report_metrics.py events.json --json
 ```
 
-退出码：`0` 表示报告已产出（包括“无数据”），`2` 表示来源不可读。**“无数据”是结果，不是错误。**
+退出码：`0` 表示报告已产出（包括“无数据”），`2` 表示来源不可读或传入了已退场的 SQLite 文件（`.sqlite3` / `.db` / `.sqlite`）。**“无数据”是结果，不是错误。**
 
 ### 三类必须出现的上下文
 
@@ -62,17 +62,19 @@ python scripts/report_metrics.py .orchestration/state.sqlite3 --json
 
 ## 3. 当前数据源能算出什么
 
-| 指标 | `local` 任务库 | `github`（Issue / PR 时间线） |
-| --- | --- | --- |
-| M1 READY→VERIFIED | 可算（状态事件） | 可算（Issue / PR 状态与评论按同一事件名登记后） |
-| M2 首次检查通过率 | **未采集**：任务库不记检查结果 | 需先把 CI 结论登记为 `CHECK_RECORDED` |
-| M3 审查修复轮数 | 可算（`MASTER_REVIEW` 退回 + `APPROVAL_INVALIDATED`） | 可算（PR 审查轮次登记后） |
-| M4 路径 / 资源冲突 | 可算：`task dispatch` 拒绝路径锁时在 `events` 写入 `CONFLICT_RECORDED`（`data.kind=path`），资源冲突从 `resource_lock_events` 的 `LOCK_DENIED_CONFLICT` 读出；`task ready` 预检拒绝另记 `PATH_PREFLIGHT_REFUSED` 供审计，不计入 M4。旧任务库没有 path 事件时该部分仍为 `unknown` | 需登记被拒绝的派发 |
-| M5 阻塞时长 | 可算（`BLOCKED` 区间） | 可算 |
-| M6 合并后回归缺陷 | **未采集**（没有回归事件） | 需把回归单登记为 `REGRESSION_REPORTED` |
-| M7 端到端验收通过率 | **未采集**（证据矩阵不在任务库里） | 需把验收行登记为 `ACCEPTANCE_RECORDED` |
+主线仅支持 `github` 底座与 JSON 事件流输入（`<events.json>` 或 `--gold-sample`）；历史 SQLite 任务库已从主线退场，`scripts/report_metrics.py` 遇到 `.sqlite3` / `.db` / `.sqlite` 直接以退出码 `2` 拒绝读取。
 
-**这是原型，不是已完成的自动采集。** 未采集的项在报告里显示 `unknown`，不显示 `0`。要在真实项目里把它们变成 `ok`，需要先让对应事件真的被写入任务载体——那是另一个任务，本文不宣称已经做到。
+| 指标 | JSON 事件流（`events.json` / `--gold-sample`） | `github`（Issue / PR 时间线） |
+| --- | --- | --- |
+| M1 READY→VERIFIED | 可算（`STATUS_CHANGED` 状态事件） | 需先按同一事件名导出 Issue / PR 状态转换到 JSON 事件流 |
+| M2 首次检查通过率 | 可算（需 `collects.checks=true` 并提供 `CHECK_RECORDED`；未采集时为 `unknown`） | 需先把 CI 结论登记并导出为 `CHECK_RECORDED` |
+| M3 审查修复轮数 | 可算（`MASTER_REVIEW` 退回 + `APPROVAL_INVALIDATED`） | 需先将 PR 审查轮次导出到事件流 |
+| M4 路径 / 资源冲突 | 可算（`CONFLICT_RECORDED` 的 `data.kind=path` / `resource`；`PATH_PREFLIGHT_REFUSED` 仅作审计，不计入 M4；任一类型未采集时为 `unknown`） | 需先登记被拒绝的派发与冲突事件 |
+| M5 阻塞时长 | 可算（`BLOCKED` 状态区间） | 需先导出状态转换事件 |
+| M6 合并后回归缺陷 | 可算（需 `collects.regressions=true` 并提供 `REGRESSION_REPORTED`；未采集时为 `unknown`） | 需先把回归单登记并导出为 `REGRESSION_REPORTED` |
+| M7 端到端验收通过率 | 可算（需 `collects.acceptances=true` 并提供 `ACCEPTANCE_RECORDED`；未采集时为 `unknown`） | 需先把验收行登记并导出为 `ACCEPTANCE_RECORDED` |
+
+**这是原型，不是已完成的自动采集。** 未采集的项在报告里显示 `unknown`，不显示 `0`。要在真实 `github` 项目里把它们变成 `ok`，需要先将 Issue / PR 时间线事件导出为符合模板契约的 JSON 事件流——那是另一个任务，本文不宣称已经做到。
 
 ## 4. 读数的四条纪律
 
@@ -95,8 +97,8 @@ python scripts/report_metrics.py .orchestration/state.sqlite3 --json
 - 样本量小：十几个任务的项目，任何比率都只是这几周的情况。
 - 墙钟时长：等待跨夜与等待审查都算小时，不能换算成“工作量”。
 - 观察窗：合并后 14 天内没有回归报告才算“干净”；刚合并的任务记为 `missing`，不记为“无回归”。
-- 事件口径依赖载体：`local` 与 `github` 必须以同一组事件名登记，否则两份报告不可比。
-- 未采集项：M2 / M6 / M7 在 `local` 上仍是 `unknown`，需要先补齐事件写入；M4 的路径冲突与资源冲突自路径 / 资源事件落地起可采集，但旧任务库没有 path 事件时该部分仍是 `unknown`，不补 `0`。
+- 事件口径依赖载体：`github` 的 Issue / PR 时间线必须按 [templates/metrics.md](../templates/metrics.md) 的同一组事件名导出为 JSON 事件流，否则报告不可比；已退场的 SQLite 任务库不再由主线读取（传入 `.sqlite3` / `.db` / `.sqlite` 直接退出 `2`）。
+- 未采集项：JSON 事件流通过 `collects` 声明采集能力，未采集的记录类型（如 `checks` / `regressions` / `acceptances` 或未接入某类冲突的源）在报告中保持 `unknown`，绝不补 `0`；`PATH_PREFLIGHT_REFUSED` 仅作审计，不计入 M4。
 
 ## 7. A 阶段基线快照：验证成本与门禁审计（2026-10-28，Issue #185）
 
