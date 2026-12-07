@@ -1,6 +1,8 @@
 # DeepSeek Harness 角色工具适配设计
 
-- **状态：** `FROZEN`（设计已冻结；不代表运行时已实现，DSH 真实运行时验证仍待 #163 / #167 完成）
+> **⚠️ 已取消（2026-12-07，`not planned`）。** 项目所有者于 2026-12-07 决定：AgentOrch 的目标是**通用 Agent Skill**，不再考虑针对单一运行时的独立版本。因此 Epic #160 及 #163–#167 均关闭为 `not planned`，本设计**不会实施**，其中的 DSH bundle、第二发行资产、`ao_master` / `ao_execution` / `ao_reviewer` 适配器与 DSH 实测要求全部作废，不再是任何发行或验收的前置条件。下文正文原样保留，仅供历史追溯，**不得**据此宣称 DSH 已支持、已实现或已发布。决策记录见 [docs/charter.md](../charter.md) 与 [docs/implementation-plan.md](../implementation-plan.md)。
+
+- **状态：** `CANCELED (not planned, 2026-12-07)`（原为 `FROZEN`；本设计从未实现，DSH 运行时从未实测）
 - **日期：** 2026-10-28
 - **关联：** Epic [#160](https://github.com/ctrlshiftaltdel/AgentOrch/issues/160)、设计冻结 [#161](https://github.com/ctrlshiftaltdel/AgentOrch/issues/161)
 - **阶段计划：** [#162](https://github.com/ctrlshiftaltdel/AgentOrch/issues/162)

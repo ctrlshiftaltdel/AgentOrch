@@ -74,7 +74,7 @@
 - **C1–C4 现行语义不因本文改变。** 当前仍按 `docs/orchestration.md` 第 5 节执行；本文 §3.5 的「探测风险提示化」是未冻结的未来方向，冲突见 §2.6 C-1。
 - **双底座一致。** `local` 与 `github` 的权限、门禁、证据标准相同；本文不引入底座差异，不双写，不改变 `edition` 权威。
 - **不新增角色 / 不扩大授权。** 不新增第四种角色，不自动创建或授权 subagent，不自动切换 Master 模型，不改任务状态机、锁、允许路径或合并授权。
-- **#170 / #174 / DSH 状态不冒充。** 本文不放宽 #170，不宣称 #174 已冻结或完成，不宣称 DSH runtime 或可信模型身份已验证；相关结论只按各自 Issue / PR 的真实状态引用。
+- **#170 / #174 / DSH 状态不冒充。** 本文不放宽 #170，不宣称 #174 已冻结或完成，不宣称 DSH runtime 或可信模型身份已验证；相关结论只按各自 Issue / PR 的真实状态引用。（DSH 计划已于 2026-12-07 取消：`not planned`，目标为通用 Agent Skill，不再有单一运行时适配前置；此处引用仅作历史追溯。）
 
 ### 2.4 冻结边界
 
@@ -97,7 +97,7 @@
 | `scripts/agent_selection/` 与 `agent-registry.md` | 以 Agent / 实例为候选单位 | 未把注册表条目定义为 Role；存在被误读为「角色名册」的风险，已在 §2.1 澄清。 |
 | `docs/PLAN.md` | 角色职责固定、执行者不自批 | 兼容。 |
 | `docs/implementation-plan.md` 第 14 / 15 节 | 仍把 #177 记为未 READY / PLANNED | 状态由 #207 单独回写；本任务不改计划文件。 |
-| `docs/design/deepseek-harness-agent-role-tools.md` | `ao_master` / `ao_execution` / `ao_reviewer` 是角色入口工具名 | 原文明确「不构成身份验证」；兼容，不是常驻实例要求。 |
+| `docs/design/deepseek-harness-agent-role-tools.md` | `ao_master` / `ao_execution` / `ao_reviewer` 是角色入口工具名 | 原文明确「不构成身份验证」；兼容，不是常驻实例要求。该设计已于 2026-12-07 取消（`not planned`），此行仅作历史追溯。 |
 
 **审计结论：** 未发现任何现行文件要求「每个 Role 一个常驻实例」。发现的是可被误读的措辞与一处能力探测口径冲突；本任务只读审计，不改任何现行文件。
 
@@ -155,7 +155,7 @@
 
 `Goal → task & acceptance decomposition → risk/independence classification → topology candidates & hard constraints → capability & agent discovery → model/instance matching → authorized dispatch → evidence/independent review → merge & post-merge verification → outcome feedback`
 
-当前 `docs/orchestration.md` 的 C1–C4、G1–G6、状态机、锁及版本化任务记录始终优先。新增流程只在现有「角色选择入口」的前面增加一个**非派发**决策步骤；不改变任何既有状态值。本文合并不等于 #174 完成，也不等于 runtime 能力、DSH 工具或可信模型身份已经验证。
+当前 `docs/orchestration.md` 的 C1–C4、G1–G6、状态机、锁及版本化任务记录始终优先。新增流程只在现有「角色选择入口」的前面增加一个**非派发**决策步骤；不改变任何既有状态值。本文合并不等于 #174 完成，也不等于 runtime 能力、DSH 工具或可信模型身份已经验证（DSH 计划已于 2026-12-07 取消，`not planned`，仅作历史追溯）。
 
 ## 3. 决策算法
 
@@ -278,7 +278,7 @@
 
 ### Stage C — Runtime Adapter 接线（依赖 B）
 
-- 在已存在的运行时发现与工具事实基础上只增加拓扑建议映射；适配 OpenCode/Codex/DSH 要以各自可信能力实测为依据。
+- 在已存在的运行时发现与工具事实基础上只增加拓扑建议映射；适配 OpenCode/Codex 要以各自可信能力实测为依据（DSH 适配已于 2026-12-07 取消，`not planned`；目标为通用 Agent Skill，不再考虑单一运行时针对性版本）。
 - 实际 spawn/wait/collect 只有在真实调用返回可核对结果时才记成功；工具 / 实例客观不存在时报告不可执行，本任务实际调用失败、句柄失效、结果为空、超时或无法核对时如实记失败 / 未完成并停止依赖该结果的状态推进。探测未跑 / `UNKNOWN` / `STALE` 或未证明客观缺失的探针失败只记风险，不阻止在治理条件满足时实际尝试。
 - DoD：模拟 adapter + 至少一种经授权实际运行环境的完整交付证据；工具 / 实例客观不存在或实际调用失败时如实报告不可执行 / 失败，不伪造成功。
 
@@ -291,7 +291,7 @@
 ### Stage E — 有门禁的试点、发行、文档同步（依赖 C 与 D）
 
 - 默认关闭自动改变拓扑，仅以建议模式覆盖现有工作流；有证据后 opt-in 试点。
-- 下游项目旧布局与 DSH 发行包沿用独立既有 Issue，不重复创建并行发行体系。
+- 下游项目旧布局沿用独立既有 Issue，不重复创建并行发行体系；DSH 发行包已于 2026-12-07 取消（`not planned`），不再有该并行资产。
 - DoD：local/github，Windows/Linux，模拟/真实环境边界、发行扫描、回滚、负向安全测试通过；主分支按当前 head 合并后复测。
 
 ## 8. 应避免的反模式
@@ -305,7 +305,7 @@
 
 ## 9. 与现有工作去重
 
-此方案在既有 **角色发现/匹配 S1–S5** 前引入 Task → Topology 的上游判定；重用 ETR 和真实表现记录。**ETR 不在本文另立口径**：字段、公式、覆盖率、冷启动、数据缺失与阈值语义的唯一权威是 `docs/design/next-phase-governance-and-agent-performance.md` §7.1–7.3；`docs/implementation-plan.md` §14.3 只登记阶段约束并引用该设计，不定义字段、权重或 tie-break，不构成第二套权威。本文不新增字段、权重或 tie-break，也不复述。独立 Reviewer 的可信底层模型身份与 alias 映射仍由 #170 等已有专门工作负责；#170 的 `agent-registry.md` 规范身份口径是本文件唯一接受的独立性判据，本文不放宽、不新增 alias / family / 实例自述例外，也不声称已验证任何模型身份、隔离或 DSH runtime。DSH 的 `ao_master`、`ao_execution`、`ao_reviewer` 名称保持不变，它们表示治理职责入口而不是岗位常驻 Agent。旧项目 `agentorch/` 接入、发行包、文档迁移沿用现有 Issue，不复制实现工作；本文不新增任务依赖。
+此方案在既有 **角色发现/匹配 S1–S5** 前引入 Task → Topology 的上游判定；重用 ETR 和真实表现记录。**ETR 不在本文另立口径**：字段、公式、覆盖率、冷启动、数据缺失与阈值语义的唯一权威是 `docs/design/next-phase-governance-and-agent-performance.md` §7.1–7.3；`docs/implementation-plan.md` §14.3 只登记阶段约束并引用该设计，不定义字段、权重或 tie-break，不构成第二套权威。本文不新增字段、权重或 tie-break，也不复述。独立 Reviewer 的可信底层模型身份与 alias 映射仍由 #170 等已有专门工作负责；#170 的 `agent-registry.md` 规范身份口径是本文件唯一接受的独立性判据，本文不放宽、不新增 alias / family / 实例自述例外，也不声称已验证任何模型身份、隔离或 DSH runtime。DSH 计划已于 2026-12-07 取消（`not planned`，通用 Agent Skill 目标，不再考虑单一运行时版本）；其历史设计中的 `ao_master`、`ao_execution`、`ao_reviewer` 名称仅作追溯，它们表示治理职责入口而不是岗位常驻 Agent。旧项目 `agentorch/` 接入、发行包、文档迁移沿用现有 Issue，不复制实现工作；本文不新增任务依赖。
 
 ## 10. 交付顺序与停止条件
 
