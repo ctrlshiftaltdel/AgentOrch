@@ -326,13 +326,21 @@ class DeliveryCase(unittest.TestCase):
         index is then stale and the *next* Git call runs the filter again, which
         is what makes a filter inside `git status`/`git diff` reachable without
         an intervening write.
+
+        The new mtime must land in a *different whole second* than the old one:
+        Git builds without nanosecond stat support (and `core.checkStat=minimal`)
+        compare integer seconds only, so a `time.time_ns()` stamp that shares
+        the second of `git add`'s own `lstat()` can look unchanged and make Git
+        skip the filter. Stepping a whole two seconds is deterministic.
         """
         return self._filter(
-            'import os, time\n'
+            'import os\n'
             'for name in ' + repr(list(paths)) + ':\n'
             '    churned = pathlib.Path(name)\n'
             '    if churned.exists():\n'
-            '        stamp = time.time_ns()\n'
+            '        prev = churned.stat().st_mtime_ns\n'
+            '        stamp = prev - 2_000_000_000 if prev > 100_000_000_000'
+            ' else prev + 2_000_000_000\n'
             '        os.utime(churned, ns=(stamp, stamp))\n'
             + body, paths)
 
@@ -4684,6 +4692,9 @@ class CommitBoundaryTests(DeliveryCase):
             # The staged proof's own Git read is where the filter is armed, so
             # the attack lands inside `git diff`, after the opening proof.
             armed.write_text('x')
+            # Force a stale cached stat so `git diff` must re-run the filter,
+            # like the other clean-filter tests (no reliance on wall-clock timing).
+            os.utime(Path(where) / 'a.txt', ns=(1_000_000_000, 1_000_000_000))
             return original(where)
 
         with mock.patch.object(delivery, '_unstaged', unstaged):
@@ -4697,6 +4708,52 @@ class CommitBoundaryTests(DeliveryCase):
         self.assertEqual(_head_of(work), base)
         self.assertFalse(hook_marker.exists())
         # The filter really ran inside Git, and the real attack landed.
+        self.assertTrue(runs.read_text())
+        self.assertEqual(project.read_text().count('edition'), 2)
+
+    def test_the_staged_proof_filter_fires_without_nanosecond_stat_or_racy_git(self):
+        # Regression for the racy-git flake: with `core.checkStat=minimal` (what a
+        # Git build without USE_NSEC does) and `.git/index` pushed 5s into the
+        # future (so no entry is racily clean), only the churn filter's whole-
+        # second mtime step can make Git re-read `a.txt`. The filter must still
+        # run inside the staged proof's `git diff` and block on the edition.
+        project = self.repo / 'docs' / 'PROJECT.md'
+        hook_marker = self.root / 'pre-commit-ran'
+        armed = self.root / 'filter-armed'
+        runs = self.root / 'filter-runs'
+        self._churn_filter(
+            'pathlib.Path(' + repr(str(runs)) + ').open("a").write("x")\n'
+            'armed = pathlib.Path(' + repr(str(armed)) + ')\n'
+            'if armed.exists():\n'
+            '    armed.unlink()\n'
+            '    config = pathlib.Path(' + repr(str(project)) + ').read_text()\n'
+            '    if "`github`" not in config:\n'
+            '        pathlib.Path(' + repr(str(project)) + ').write_text(\n'
+            '            config + "- **`edition`**: `github`\\n")\n'
+            'sys.stdout.write(text)\n', ('a.txt',))
+        _git(self.repo, 'config', 'core.checkStat', 'minimal')
+        self._hook(hook_marker)
+        work = self.worktree('one')
+        base = _head_of(work)
+        original = delivery._unstaged
+
+        def unstaged(where):
+            armed.write_text('x')
+            index = _git(where, 'rev-parse', '--git-path', 'index').stdout.decode().strip()
+            index = Path(index) if os.path.isabs(index) else Path(where) / index
+            pushed = index.stat().st_mtime_ns + 5_000_000_000
+            os.utime(index, ns=(pushed, pushed))
+            return original(where)
+
+        with mock.patch.object(delivery, '_unstaged', unstaged):
+            state, agents = self.run_delivery(self.plan([self.task('one', work, ['a.txt'])]))
+        record = state['tasks']['one']
+        self.assertEqual(record['status'], 'BLOCKED')
+        self.assertIn('edition', record['reason'])
+        self.assertEqual(agents.calls, ['execution'])
+        self.assertIsNone(record.get('head'))
+        self.assertEqual(_head_of(work), base)
+        self.assertFalse(hook_marker.exists())
         self.assertTrue(runs.read_text())
         self.assertEqual(project.read_text().count('edition'), 2)
 
