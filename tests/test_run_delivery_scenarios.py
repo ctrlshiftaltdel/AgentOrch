@@ -220,6 +220,66 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual([r.status for r in results], ['PASS'])
 
 
+class DynamicLoaderTests(unittest.TestCase):
+    """_load_module must register the module before exec (dataclass + future
+    annotations resolve sys.modules[__name__]) without leaking or clobbering."""
+
+    DATACLASS_SOURCE = (
+        'from __future__ import annotations\n'
+        'from dataclasses import dataclass\n'
+        '\n'
+        '@dataclass(frozen=True)\n'
+        'class Roots:\n'
+        '    name: str\n'
+        '    count: int = 0\n'
+    )
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.name = 'agentorch_loader_regression'
+        self.addCleanup(sys.modules.pop, self.name, None)
+
+    def write(self, source):
+        path = Path(self.tmp.name) / 'sample.py'
+        path.write_text(source, encoding='utf-8')
+        return path
+
+    def test_dataclass_with_future_annotations_loads_after_other_modules(self):
+        # Another test module having been imported first must not matter.
+        sys.modules.pop(self.name, None)
+        module = runner._load_module(self.name, self.write(self.DATACLASS_SOURCE))
+        self.assertEqual(module.Roots('x').count, 0)
+
+    def test_shipped_check_scope_loads_under_a_private_alias(self):
+        alias = 'agentorch_loader_regression_scope'
+        self.addCleanup(sys.modules.pop, alias, None)
+        sys.modules.pop(alias, None)
+        module = runner._load_module(alias, runner.SCRIPTS / 'check_scope.py')
+        self.assertTrue(hasattr(module, 'ScopeRoots'))
+        self.assertIs(sys.modules.get(alias), module)
+
+    def test_existing_entry_is_not_clobbered(self):
+        sentinel = object()
+        sys.modules[self.name] = sentinel
+        module = runner._load_module(self.name, self.write(self.DATACLASS_SOURCE))
+        self.assertIsNot(module, sentinel)
+        self.assertIs(sys.modules[self.name], sentinel)
+
+    def test_failed_import_leaves_no_stale_entry_and_is_a_tool_error(self):
+        sys.modules.pop(self.name, None)
+        with self.assertRaises(runner.ToolError):
+            runner._load_module(self.name, self.write('raise RuntimeError("boom")\n'))
+        self.assertNotIn(self.name, sys.modules)
+
+    def test_failed_import_restores_an_existing_entry(self):
+        sentinel = object()
+        sys.modules[self.name] = sentinel
+        with self.assertRaises(runner.ToolError):
+            runner._load_module(self.name, self.write('raise RuntimeError("boom")\n'))
+        self.assertIs(sys.modules[self.name], sentinel)
+
+
 class CommandLineTests(unittest.TestCase):
     def run_main(self, argv):
         out, err = io.StringIO(), io.StringIO()

@@ -78,10 +78,24 @@ def _load_module(name, path):
         raise ToolError(f'{name}: module not found at {path}')
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    # Register before exec: a script that uses `from __future__ import
+    # annotations` with @dataclass resolves its own module through
+    # sys.modules[__name__] (None otherwise, which raises AttributeError on
+    # older Pythons). An existing entry under the same name is never left
+    # overwritten, so loading here cannot disturb another test's module.
+    missing = object()
+    previous = sys.modules.get(name, missing)
+    sys.modules[name] = module
     try:
         spec.loader.exec_module(module)
     except Exception as exc:  # noqa: BLE001 - surfaced as a tool error, not a scenario
+        if previous is missing:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
         raise ToolError(f'{name}: cannot import {path}: {exc}') from exc
+    if previous is not missing:
+        sys.modules[name] = previous
     return module
 
 
