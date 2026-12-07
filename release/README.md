@@ -261,6 +261,20 @@
 - 发布需覆盖：`VERSION.md`、`release/README.md`、`docs/upgrade.md`、`docs/README.md`、`docs/implementation-plan.md`、`tests/test_release_drift.py`（已获授权并同步）；发布（AC-4）仍待所有者按 #192 单独授权。
 - 历史 `v2.0.0`、`v1.7.1`、`v1.7.0` 及其资产保留原样，不删除、不覆盖、不改写。
 
+### 5.1.8 发行记录：Release 3.1.0（MINOR）
+
+- **tag**：`v3.1.0`；**资产**：`AgentOrch-3.1.0.zip`（顶层目录 `AgentOrch-3.1.0/`）；**`Format version`**：`1.7`（包内 `MANIFEST.json` 的 `format_version` 不变）。
+- **版本判定（按 §5.3，基准为最新已发布 tag `v3.0.0`）**：相对 `v3.0.0`（GitHub-only 主线）新增向后兼容的能力与规范细化，不改变包格式与 `REQUIRED` 文件集合，属于 **MINOR** 发行（`3.0.0` → `3.1.0`）。
+- **`VERSION_MATCH` 关系**：`tag_matches_format('v3.1.0', '1.7')` 为假，历史规则拒绝；声明支持 Format `1.7` 的显式兼容矩阵更新器（含已发布的 `v3.0.0`）可接受 `v3.1.0`。
+- **包内文件集合**：132 个（131 `REQUIRED` + `MANIFEST.json`），与 `v3.0.0` 完全一致；仍不含任何 `docs/` 文件，继续随包分发 `kit/orchestration.md`。
+- **主要内容（相对 `v3.0.0`）**：
+  - `#303`（PR #304）：固定 self-improvement 扫描时钟夹具，消除 90 天日期炸弹；
+  - `#301`（PR #302）+ `#305`（PR #307）：新增内置 `zcode` 命令执行体适配器（拒绝 `.cmd`/`.bat` 启动器、单文档 JSON 终局判定、非 0 退出保留脱敏截断 stderr 尾部诊断）；
+  - `#308`（PR #312）+ `#309`（PR #313）：落地 TalkDND 实战反馈 `#300`——`github` 底座登记前核对未写登记块的开放 Issue、登记块与指标模板补充可选 `trigger_source`、`kit/orchestration.md` G5 与审查/任务模板补充提交产物实检与 Git blob 字节哈希口径。
+- **构建与可复现性验证（2026-12-03，Issue #314）**：`python scripts/build_release.py --release-version 3.1.0` 自检 a–m 全过，两次独立目录构建逐字节一致：`AgentOrch-3.1.0.zip` 930,666 bytes，SHA256 `1e61997ecf3f5bed7514c843738547c7776c09022ee8ceca2ce5395c2ece820e`。
+- **未验证 / 已知限制**：`zcode` 适配器在 POSIX 上的真实 CLI 行为仍未实测；真实下游 `v3.0.0 → v3.1.0` 在线升级不在本发验证范围内（按所有者指示不触碰下游）。
+- 历史 `v3.0.0`、`v2.0.0`、`v1.7.1`、`v1.7.0` 及其资产保留原样，不删除、不覆盖、不改写。
+
 ### 5.2 Format version 变更
 
 - **1.6.1 / 1.6.2 / 1.6.3 是补丁发行，不属于 Format 变更**：Format 仍为 `1.6`，见 5.1.1 / 5.1.2 / 5.1.3；本节只记录真正的格式版本升级。其中 1.6.3 在 Format 1.6 内新增了 `REQUIRED` 文件（见 5.1.3），但包格式、`MANIFEST.json` schema 与 `format_version` 未变，仍不是 Format 变更。
