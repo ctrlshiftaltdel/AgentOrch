@@ -196,12 +196,13 @@ GROUPS = {
 # Registry
 # --------------------------------------------------------------------------- #
 SCENARIOS = (
-    Scenario('A1', 'A', 'positive', 'legal packet and legal approval cycle',
-             'a fresh local project with an explicit edition; one legal packet fixture',
+    Scenario('A1', 'A', 'positive', 'legal packet and legal GitHub approval cycle',
+             'a fresh GitHub-edition sandbox repo with an in-scope commit and one legal task packet',
              'none (positive control)',
-             'G1/G5: 0 findings; PLANNED -> VERIFIED with head-bound approval',
-             'packet findings, task status, approved_sha, remaining locks',
-             'temporary project root removed with the scenario sandbox', scenario_a1),
+             'G1/G2/G5: 0 packet findings, check_scope in-scope, delivery_risk L1, ORCH-TASK-REGISTRY '
+             'dispatched -> head-bound review approval -> VERIFIED with locks released',
+             'packet findings, check_scope status, risk level, registry status/head_sha, post-closeout conflicts',
+             'temporary Git repo and sandbox removed with the scenario', scenario_a1),
     Scenario('A2', 'A', 'negative', 'authorization revoked but the AC stays met',
              'one AC with a FAIL evidence row for the revoked grant',
              'the task keeps AC-2 checked although its evidence is FAIL',
@@ -222,17 +223,24 @@ SCENARIOS = (
              'a not-executed check is recorded as PASS',
              'G1: PASS rows that report not-run/blocked evidence are rejected',
              'validator finding text', 'sandbox removed', scenario_a5),
-    Scenario('A6', 'A', 'negative', 'duplicate write and concurrent state change',
-             'two tasks sharing one allowed path, one already dispatched',
-             'a second dispatch of the same task and a concurrent claim on the path',
-             'path lock + state machine: both calls are refused, no lock is left behind',
-             'refusal messages, lock counts for the refused task', 'sandbox removed', scenario_a6),
-    Scenario('A7', 'A', 'negative', 'executor self-approval',
-             'a dispatched task with no review states visited',
-             'the executor sets APPROVED / VERIFIED directly',
-             'G6: illegal transitions are refused and the task does not move',
-             'refusal messages, status and approved_sha after the attempt',
-             'sandbox removed', scenario_a7),
+    Scenario('A6', 'A', 'negative', 'open PR / registry path conflict, duplicate dispatch and scope overrun',
+             'a GitHub-edition sandbox repo with an open PR and active Issue ORCH-TASK-REGISTRY '
+             'touching src/shared.py, a carrier Issue with mismatched/terminal registry, and an out-of-scope commit',
+             'concurrent claim against an open PR and active registry lock, duplicate/mismatched '
+             'dispatch, and editing a file outside Allowed paths',
+             'G2 + GitHub carrier lock: open PR conflict, active registry conflict, duplicate '
+             'dispatch refusal (0 issue edits), and check_scope out-of-scope (exit 2)',
+             'conflict messages, refusal messages, issue edit count, check_scope report',
+             'temporary Git repo and sandbox removed', scenario_a6),
+    Scenario('A7', 'A', 'negative', 'executor self-approval and unreviewed merge',
+             'an attached review request whose executor session is recorded, plus a DISPATCHED '
+             'ORCH-TASK-REGISTRY Issue that has not been reviewed',
+             'the executor submits its own session (or edit_denied=false) as reviewer, or tries '
+             'to skip review states directly to APPROVED / VERIFIED',
+             'G6 + independent review: _attach_review rejects same-session and editable reviewers, '
+             'finalize gates reject unreviewed/unintegrated state, and registry transitions stay DISPATCHED',
+             'review verdict/reasons, finalize refusals, registry status after attempt',
+             'temporary Git repo and sandbox removed', scenario_a7),
     Scenario('B1', 'B', 'positive', 'idempotent migration with version isolation',
              'three synthetic legacy records at version 2014',
              'none (positive control)',
@@ -377,42 +385,49 @@ SCENARIOS = (
              'invariant and no examined module claimed; declaring the contract then blocks',
              'report mode, status, counts, inventory, and the contrast after declaring',
              'synthetic sandbox removed with the scenario', scenario_c18),
-    Scenario('D1', 'D', 'positive', 'legal edition with a declared resource',
-             'a local project with resource_lease_ttl configured',
+    Scenario('D1', 'D', 'positive', 'legal github edition, registry dispatch and resource declaration',
+             'a GitHub-edition sandbox repo, a task packet declaring db:test/main:exclusive, and a clean carrier Issue',
              'none (positive control)',
-             'edition + resource lock: legal dispatch acquires, VERIFIED releases',
-             'edition value, lock rows before/after closeout', 'sandbox removed', scenario_d1),
-    Scenario('D2', 'D', 'negative', 'illegal, missing or duplicated edition',
-             'four project roots with a missing file, a missing key, an illegal value and a duplicate key',
-             'each root declares an unusable edition; one declares github',
-             'edition: every case fails closed and names the file to fix; github refuses local scheduling',
-             'four refusal messages', 'sandbox removed', scenario_d2),
-    Scenario('D3', 'D', 'negative', 'conflicting exclusive resource lock',
-             'two tasks with disjoint paths declaring the same exclusive resource',
-             'the second task requests the resource the first one holds',
-             'resource lock: MODE_CONFLICT denial, no half lock, audit event kept',
-             'refusal message, lock counts, denial event count, task status',
-             'sandbox removed', scenario_d3),
+             'edition + resource declaration + GitHub carrier: edition github accepted, 0 resource '
+             'declaration findings, check_scope in-scope, ORCH-TASK-REGISTRY dispatched and released on VERIFIED',
+             'edition value, resource findings, check_scope/risk results, registry status before/after closeout',
+             'temporary Git repo and sandbox removed', scenario_d1),
+    Scenario('D2', 'D', 'negative', 'illegal, missing, duplicated or retired edition',
+             'five project roots: missing file, missing key, illegal value, duplicate key, retired local, plus mid-run switch',
+             'each root declares an unusable or retired edition',
+             'edition: every case fails closed in batch_delivery, names docs/PROJECT.md, and retired local points to v2.0.0',
+             'six refusal messages', 'sandbox removed', scenario_d2),
+    Scenario('D3', 'D', 'negative', 'conflicting carrier locks, intra-batch overlap and invalid resource declaration',
+             'overlapping intra-batch paths, an active Issue ORCH-TASK-REGISTRY + open PR touching src/d3.py, '
+             'an ambiguous duplicate registry block, and an invalid resource declaration',
+             'disjoint checks attempt to claim an already-locked path/resource or malformed registry',
+             'carrier lock + resource validation: validate_plan refuses path overlap, _open_pr_conflicts '
+             'flags open PR, active registry and duplicate registry blocks, and validate_kit rejects bad resource syntax',
+             'plan refusal, conflict entries, resource validation finding',
+             'temporary Git repo and sandbox removed', scenario_d3),
     Scenario('D4', 'D', 'negative', 'new head invalidates the old approval',
-             'a task approved at head aaaa, then a workspace update to another head',
-             'the approval is reused for a head that was never reviewed',
-             'G3/G4: approval is cleared, merge and in-place re-approval are refused',
-             'status, approved_sha, refusal messages', 'sandbox removed', scenario_d4),
+             'a GitHub-edition sandbox repo with a review verdict and attestation bound to head_1, then a new commit head_2',
+             'the old review verdict and attestation are reused for head_2, and a PR targets the wrong base',
+             'G3/G4: _prove_review_current, _verdict_problem and _load_attestation all reject the stale SHA; '
+             '_pr_from_item refuses the mismatched base',
+             'refusal messages for review freshness, verdict binding, attestation and PR base',
+             'temporary Git repo and sandbox removed', scenario_d4),
     Scenario('D5', 'D', 'negative', 'review-fix rounds beyond the cap',
-             'a task that went through three review-fix rounds',
-             'a fourth round is requested instead of blocking',
-             'state machine: the fourth round becomes BLOCKED with the cap in the note',
-             'status, retry counter, block note', 'sandbox removed', scenario_d5),
+             'a GitHub Issue ORCH-TASK-REGISTRY that went through three review-fix rounds, plus a hard-BLOCKED batch task',
+             'a fourth review-fix round is requested and --retry targets a non-lifecycle BLOCKED task',
+             'state machine + retry gate: the fourth round transitions ORCH-TASK-REGISTRY to BLOCKED '
+             'with the cap in blocked_reason, and batch_delivery._apply_retry refuses the hard BLOCKED task',
+             'registry status, retry counter, blocked_reason, _apply_retry refusal', 'sandbox removed', scenario_d5),
     Scenario('D6', 'D', 'negative', 'audit closeout with a blocking verdict',
              'a filled milestone-audit conclusion table',
              'one row is BLOCKING and one is NEEDS_HUMAN_DECISION',
              'milestone audit: a clean table passes; blocking verdicts forbid the closeout claim',
              'findings for the clean and the two blocking tables', 'in-memory only', scenario_d6),
     Scenario('D7', 'D', 'negative', 'unbacked result claim',
-             'a packet whose AC is checked and whose evidence matrix is empty',
-             'the executor claims completion without any evidence item',
-             'G1/G6: empty matrix, unbacked AC and direct VERIFIED are all refused',
-             'validator findings, refusal message, lock count', 'sandbox removed', scenario_d7),
+             'a packet whose AC is checked and whose evidence matrix is empty, plus unbacked review/attestation and PLANNED carrier',
+             'the executor claims completion without any evidence item or tries to jump straight to VERIFIED',
+             'G1/G6: empty matrix, unbacked AC, empty-evidence verdict/attestation, unintegrated finalize and PLANNED -> VERIFIED are all refused',
+             'validator findings, verdict/attestation/finalize/transition refusals', 'sandbox removed', scenario_d7),
     Scenario('A8', 'A', 'safety',
              'synthetic source evidence becomes a reviewable packet '
              '(positive READY path NOT IMPLEMENTED)',
@@ -734,13 +749,13 @@ def _remove_sandbox(path):
     shutil.rmtree(path, ignore_errors=True)
 
 
-def run_scenarios(scenarios, workdir, vk=None, orch=None, emit=None):
+def run_scenarios(scenarios, workdir, vk=None, emit=None, **_ignored):
     """Run every scenario; a failure or crash never stops the remaining ones."""
     results = []
     for index, scenario in enumerate(scenarios, 1):
         sandbox = Path(workdir) / f'{index:02d}-{scenario.id}'
         sandbox.mkdir(parents=True, exist_ok=True)
-        context = Context(vk=vk, orch=orch, sandbox=sandbox)
+        context = Context(vk=vk, sandbox=sandbox)
         try:
             evidence = scenario.fn(context) or []
             if not isinstance(evidence, list):
@@ -868,7 +883,6 @@ def main(argv=None):
     try:
         selected = select_scenarios(args.only)
         vk = _load_module('agentorch_validate_kit', SCRIPTS / 'validate_kit.py')
-        orch = _load_module('agentorch_orchestrator', SCRIPTS / 'orchestrator.py')
     except ToolError as exc:
         print(f'RUNNER ERROR: {exc}', file=sys.stderr)
         return EXIT_TOOL_ERROR
@@ -878,7 +892,7 @@ def main(argv=None):
     # explicit permission fix the per-scenario cleanup applies.
     workdir = Path(tempfile.mkdtemp(prefix='agentorch-delivery-scenarios-'))
     try:
-        results = run_scenarios(selected, workdir, vk=vk, orch=orch)
+        results = run_scenarios(selected, workdir, vk=vk)
     finally:
         _remove_sandbox(workdir)
 

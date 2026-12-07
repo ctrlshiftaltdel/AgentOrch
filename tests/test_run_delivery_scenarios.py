@@ -5,10 +5,12 @@ documents, so the runner itself has to be tested: a scenario that crashes must
 be recorded and must not end the run, and the exit code has to tell "all gates
 held" apart from "a gate failed" and from "the runner could not run at all".
 """
+import ast
 import contextlib
 import importlib.util
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -93,6 +95,28 @@ class RegistryTests(unittest.TestCase):
         for item in runner.SCENARIOS:
             self.assertIn(f'| {item.id} |', text,
                           f'{item.id} is missing from {runner.SCENARIO_DOC}')
+        doc_ids = re.findall(r'^\|\s*([A-E]\d+)\s*\|', text, re.M)
+        self.assertEqual(doc_ids, runner.scenario_ids(),
+                         f'scenario IDs in {runner.SCENARIO_DOC} diverged from registry')
+
+    def test_scenarios_do_not_import_or_call_orchestrator_or_sqlite(self):
+        paths = [SCRIPT, *sorted((SCRIPT.parent / 'delivery_scenarios').glob('*.py'))]
+        for path in paths:
+            source = path.read_text(encoding='utf-8')
+            tree = ast.parse(source, filename=str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertNotIn('sqlite', alias.name.lower(), str(path))
+                        self.assertNotIn('orchestrator', alias.name.lower(), str(path))
+                elif isinstance(node, ast.ImportFrom):
+                    mod = (node.module or '').lower()
+                    self.assertNotIn('sqlite', mod, str(path))
+                    self.assertNotIn('orchestrator', mod, str(path))
+            self.assertNotIn('orchestrator.py', source,
+                             f'{path.name} still references orchestrator.py')
+            self.assertNotIn('sqlite3', source.lower(),
+                             f'{path.name} still references sqlite3')
 
 
 class FullRunTests(unittest.TestCase):
@@ -100,9 +124,7 @@ class FullRunTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workdir = tempfile.TemporaryDirectory()
         cls.vk = runner._load_module('test_validate_kit', runner.SCRIPTS / 'validate_kit.py')
-        cls.orch = runner._load_module('test_orchestrator', runner.SCRIPTS / 'orchestrator.py')
-        cls.results = runner.run_scenarios(runner.SCENARIOS, cls.workdir.name,
-                                           vk=cls.vk, orch=cls.orch)
+        cls.results = runner.run_scenarios(runner.SCENARIOS, cls.workdir.name, vk=cls.vk)
 
     @classmethod
     def tearDownClass(cls):
@@ -191,6 +213,71 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(report['totals']['passed'], 1)
         self.assertIn('Traceback', report['scenarios'][0]['error']['traceback'])
         self.assertIsNone(report['scenarios'][1]['error'])
+
+    def test_legacy_orch_keyword_is_ignored_without_loading_orchestrator(self):
+        results = runner.run_scenarios(
+            [scenario('L1', passing)], self.workdir.name, orch=object())
+        self.assertEqual([r.status for r in results], ['PASS'])
+
+
+class DynamicLoaderTests(unittest.TestCase):
+    """_load_module must register the module before exec (dataclass + future
+    annotations resolve sys.modules[__name__]) without leaking or clobbering."""
+
+    DATACLASS_SOURCE = (
+        'from __future__ import annotations\n'
+        'from dataclasses import dataclass\n'
+        '\n'
+        '@dataclass(frozen=True)\n'
+        'class Roots:\n'
+        '    name: str\n'
+        '    count: int = 0\n'
+    )
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.name = 'agentorch_loader_regression'
+        self.addCleanup(sys.modules.pop, self.name, None)
+
+    def write(self, source):
+        path = Path(self.tmp.name) / 'sample.py'
+        path.write_text(source, encoding='utf-8')
+        return path
+
+    def test_dataclass_with_future_annotations_loads_after_other_modules(self):
+        # Another test module having been imported first must not matter.
+        sys.modules.pop(self.name, None)
+        module = runner._load_module(self.name, self.write(self.DATACLASS_SOURCE))
+        self.assertEqual(module.Roots('x').count, 0)
+
+    def test_shipped_check_scope_loads_under_a_private_alias(self):
+        alias = 'agentorch_loader_regression_scope'
+        self.addCleanup(sys.modules.pop, alias, None)
+        sys.modules.pop(alias, None)
+        module = runner._load_module(alias, runner.SCRIPTS / 'check_scope.py')
+        self.assertTrue(hasattr(module, 'ScopeRoots'))
+        self.assertIs(sys.modules.get(alias), module)
+
+    def test_existing_entry_is_not_clobbered(self):
+        sentinel = object()
+        sys.modules[self.name] = sentinel
+        module = runner._load_module(self.name, self.write(self.DATACLASS_SOURCE))
+        self.assertIsNot(module, sentinel)
+        self.assertIs(sys.modules[self.name], sentinel)
+
+    def test_failed_import_leaves_no_stale_entry_and_is_a_tool_error(self):
+        sys.modules.pop(self.name, None)
+        with self.assertRaises(runner.ToolError):
+            runner._load_module(self.name, self.write('raise RuntimeError("boom")\n'))
+        self.assertNotIn(self.name, sys.modules)
+
+    def test_failed_import_restores_an_existing_entry(self):
+        sentinel = object()
+        sys.modules[self.name] = sentinel
+        with self.assertRaises(runner.ToolError):
+            runner._load_module(self.name, self.write('raise RuntimeError("boom")\n'))
+        self.assertIs(sys.modules[self.name], sentinel)
 
 
 class CommandLineTests(unittest.TestCase):

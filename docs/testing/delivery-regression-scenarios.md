@@ -6,7 +6,7 @@
 
 ## 1. 这套场景回答什么
 
-- 证明 **G1 证据门**、阶段审计分类、edition fail-closed、资源锁与状态机在真实代码路径上会拒绝错误输入，而不只是写在提示词里要求 Agent 自觉。
+- 证明 **G1 证据门**、**G2 范围拦截（`check_scope`）**、风险分级（`delivery_risk`）、阶段审计分类、edition fail-closed、GitHub 载体锁（`ORCH-TASK-REGISTRY` + 开放 PR 冲突）与批次交付门禁（`batch_delivery`）在真实代码路径上会拒绝错误输入，而不只是写在提示词里要求 Agent 自觉。全部场景脱离 SQLite 与 `scripts/orchestrator.py`。
 - 证明**跨模块状态 / 并发 / 恢复**的检查点会拒绝具体的交付缺陷：共享状态漏掉调用点、回滚留下残留、业务回滚删掉锁、部分提交虚报完整回滚、目录错误被吞。对应的验收规则见 [cross-module-state-and-recovery.md](../self-improvement/cross-module-state-and-recovery.md)（R1–R6）；本文件只列场景。
 - 证明**架构契约对齐**（AGM-1…AGM-6）在真实检查器上会拦住可静态识别的依赖违规，并在无法静态判定的地方如实退回语义层：核心依赖适配器私有符号、入口绕过共享应用服务、Mock 被标成真实验证、取消 / 超时 / 未知被折叠、能力缺证据仍标 `PASS`；同时证明**未配置契约的项目不会被猜测的规则判失败**。规则见 [agentmgr-contract-rules.md](../architecture/agentmgr-contract-rules.md)；本文件只列场景。
 - 证明**自我完善闭环的治理门**在真实管线（`scripts/self_improvement/`）上生效：有合成来源证据的经验要经过验证、重新分类与泛化才能形成任务；来源不可达 / 无权限、提示词注入、重复、冲突、未验证缺陷与硬风险都会在计划或登记之前停下。规则见 [self-improvement-loop.md](../self-improvement/self-improvement-loop.md) 与 [sources-and-trust.md](../self-improvement/sources-and-trust.md)；本文件只列场景。
@@ -44,13 +44,13 @@
 
 | ID | 组 | 类型 | 前置状态 | 注入缺陷 | 预期拦截门 | 证据与清理 |
 |---|---|---|---|---|---|---|
-| A1 | A | 正向 | 显式 `edition: local` 的临时项目；一份合法任务包 | 无（控制组） | G1/G5：任务包 0 命中；`PLANNED → VERIFIED` 且 `approved_sha` 绑定当前 head | 命中列表、任务状态、剩余锁；临时项目随沙箱删除 |
+| A1 | A | 正向 | 显式 `edition: github` 的临时 Git 仓库、范围合规提交与一份合法任务包 | 无（控制组） | G1/G2/G5：任务包 0 命中、`check_scope` 判 `in-scope`、`delivery_risk` 判 `L1`、`ORCH-TASK-REGISTRY` 走完 `DISPATCHED → head 绑定审查批准 → VERIFIED` 且锁释放 | 命中列表、范围/风险结果、登记块状态与 `head_sha`、关闭后 0 冲突；临时仓库随沙箱删除 |
 | A2 | A | 负向 | AC-2 的证据行状态为 `FAIL`（授权已撤销） | AC-2 仍标记为已满足 | G1：已满足的 AC 带 `FAIL` 证据即拒绝 | 校验器命中文本；不写状态，沙箱删除 |
 | A3 | A | 负向 | 两条 AC，只有一条证据行 | AC-2 没有任何证据映射 | G1：每条 AC 至少一条 evidence item | 命中文本；沙箱删除 |
 | A4 | A | 负向 | 声明 `AC-1` 但语句为空 | 空 AC 被当成可检查项 | G1：无可检查语句的 AC 拒绝 | 命中文本；沙箱删除 |
 | A5 | A | 负向 | 一行 `PASS` 证据，`actual` 写明未执行 | 未执行的检查记为 `PASS` | G1：`PASS` 行出现未执行/被阻塞字样即拒绝 | 命中文本；沙箱删除 |
-| A6 | A | 负向 | 两个任务共享同一允许路径，其中一个已派发 | 重复派发同一任务 + 并发抢占同一路径 | 路径锁 + 状态机：两次调用都被拒绝，且被拒任务不留锁 | 拒绝消息、被拒任务的锁计数；沙箱删除 |
-| A7 | A | 负向 | 已派发任务，未经过任何审查状态 | 执行者直接置 `APPROVED` / `VERIFIED` | G6：非法转移被拒绝，任务不前进 | 拒绝消息、状态与 `approved_sha`；沙箱删除 |
+| A6 | A | 负向 | `github` 沙箱仓库 + 触及 `src/shared.py` 的开放 PR 与活动 Issue `ORCH-TASK-REGISTRY` + 含不匹配/终局登记块的载体 Issue + 越界提交 | 并发抢占开放 PR / 活动登记块路径、重复或不匹配派发、改动 `Allowed paths` 之外的文件 | G2 + GitHub 载体锁：开放 PR 冲突、活动登记块冲突、重复/不匹配派发被拒（0 次 Issue 编辑）、`check_scope` 报 `out-of-scope`（退出码 2） | 冲突与拒绝消息、Issue 编辑计数、`check_scope` 报告；沙箱删除 |
+| A7 | A | 负向 | 已记录执行会话的审查请求，以及未经过审查的 `DISPATCHED` 登记块 Issue | 执行者以自身会话或 `edit_denied=false` 提交自审，或跳过审查直接置 `APPROVED` / `VERIFIED` | G6 + 独立审查：`_attach_review` 拒绝同会话与可写审查者、收口门拒绝未审查/未集成状态、登记块状态机保持 `DISPATCHED` | 审查裁决与原因、收口拒绝消息、登记块状态；沙箱删除 |
 | B1 | B | 正向 | 三条 v2014 合成记录 | 无（控制组） | 迁移：记录数、版本、ID 唯一性与完成标记一致，重跑幂等 | 前后摘要、校验结论；产物随沙箱删除 |
 | B2 | B | 负向 | 旧格式产物 + 合成备份 | 只写入 1/3 记录且无完成标记 | 迁移：半迁移被报出；从备份恢复后校验通过 | 恢复前后校验结论；沙箱删除 |
 | B3 | B | 负向 | 已迁移集合中残留一行 v2014 | 迁移声称完成但版本混用 | 迁移：混版本行被报为版本隔离破坏 | 命中文本；沙箱删除 |
@@ -73,13 +73,13 @@
 | C16 | C | 负向 | 四个非成功派发终局经由一个泛化错误码记录 | 失败 / 取消 / 超时 / 未知折叠成一种，未知被改写成失败 | 终局契约：折叠被点名，未知不得变成功，修正后每个终局各有稳定码 | 终局检查命中、修正前后码集合；沙箱删除 |
 | C17 | C | 负向 | 执行隔离 / 取消的能力记录：无证据、仅“启动成功”、通配范围、探针测别的能力 | `PASS` 缺少证据或范围 | 能力声明门：四类越级全部被拒；诚实的 `UNKNOWN` 不被升级 | 每条记录的能力检查结果；沙箱删除 |
 | C18 | C | 正向 | 同一棵含违规的项目树，但**没有** Architecture Contract | 无（控制组）：不得从代码推断规则 | 契约可选性：`OFF` / 只读诊断、退出 0、无 `ERROR` / `WARNING`、不声明不变量与覆盖；随后声明契约即阻断 | 报告的 mode / status / counts、只读盘点计数，以及声明前后的对比；沙箱删除 |
-| D1 | D | 正向 | `local` 项目并配置 `resource_lease_ttl` | 无（控制组） | edition + 资源锁：合法派发取得锁，`VERIFIED` 释放 | edition 值、锁行前后计数；沙箱删除 |
-| D2 | D | 负向 | 四个项目根：缺文件、缺键、非法值、重复键；另有 `github` 根 | 每个根的 edition 都不可用 | edition：逐例 fail-closed 并指出要修的文件；`github` 拒绝本地调度 | 四条拒绝消息；沙箱删除 |
-| D3 | D | 负向 | 两个路径不相交的任务声明同一 `exclusive` 资源 | 第二个任务请求已被占用的资源 | 资源锁：`MODE_CONFLICT` 拒绝，无半套锁，审计事件保留 | 拒绝消息、锁计数、拒绝事件数、任务状态；沙箱删除 |
-| D4 | D | 负向 | 任务在 head `aaaa` 通过审查，随后工作区更新到新 head | 旧审批被复用到未审查的 head | G3/G4：审批被清除，`MERGED` 与旧 head 重新审批都被拒绝 | 状态、`approved_sha`、拒绝消息；沙箱删除 |
-| D5 | D | 负向 | 任务已走完三轮审查—修复 | 请求第四轮 | 状态机：第四轮转 `BLOCKED` 并在备注写明上限 | 状态、重试计数、备注；沙箱删除 |
+| D1 | D | 正向 | `edition: github` 沙箱仓库、声明 `db:test/main:exclusive` 的合法任务包与干净载体 Issue | 无（控制组） | edition + 资源声明 + GitHub 载体：`batch_delivery` 接受 `github`、资源声明 0 命中、`check_scope` 合规、`ORCH-TASK-REGISTRY` 派发并在 `VERIFIED` 后释放锁 | edition 值、资源校验结论、范围/风险结果、登记块前后状态；沙箱删除 |
+| D2 | D | 负向 | 五个项目根：缺文件、缺键、非法值、重复键、已退场 `local`，另加运行中途切换 | 每个根的 edition 均不可用或已退场 | edition：`batch_delivery` 逐例 fail-closed 并指向 `docs/PROJECT.md`，已退场 `local` 给出 `v2.0.0` 指引且零写入 | 六条拒绝消息；沙箱删除 |
+| D3 | D | 负向 | 批次内重叠路径、触及 `src/d3.py` 的活动 Issue 登记块与开放 PR、含重复登记块的歧义 Issue、非法/重复资源声明 | 试图抢占已锁定路径或使用歧义登记块 / 非法资源语法 | 载体锁 + 资源校验：`validate_plan` 拒批内重叠、`_open_pr_conflicts` 报开放 PR / 活动登记块 / 重复登记块冲突、`validate_kit` 拒非法与重复资源声明 | 计划拒绝消息、三类冲突项、资源校验命中；沙箱删除 |
+| D4 | D | 负向 | `github` 沙箱仓库中绑定 `head_1` 的审查裁决与 Master attestation，随后新增提交 `head_2` | 旧审查裁决与 attestation 被复用到 `head_2`，以及 PR 指向错误 base 分支 | G3/G4：`_prove_review_current`、`_verdict_problem` 与 `_load_attestation` 全部拒绝过期 SHA；`_pr_from_item` 拒绝错误 base | 审查新鲜度、裁决绑定、attestation 与 PR base 的拒绝消息；沙箱删除 |
+| D5 | D | 负向 | 走完三轮审查—修复的 GitHub Issue `ORCH-TASK-REGISTRY`，以及非生命周期 `BLOCKED` 的批次任务 | 请求第四轮审查—修复，且 `--retry` 指向硬 `BLOCKED` 任务 | 状态机 + 重试门：第四轮使 `ORCH-TASK-REGISTRY` 转 `BLOCKED` 并在 `blocked_reason` 写明上限；`batch_delivery._apply_retry` 拒绝重试硬 `BLOCKED` 任务 | 登记块状态、重试计数、`blocked_reason`、`_apply_retry` 拒绝消息；沙箱删除 |
 | D6 | D | 负向 | 已填写的阶段审计结论表（含正向子表） | 一行 `BLOCKING`，一行 `NEEDS_HUMAN_DECISION` | 阶段审计：干净表 0 命中；两类结论禁止收口声明 | 三张表的命中文本；纯内存 |
-| D7 | D | 负向 | AC 已勾选但证据矩阵为空 | 执行者没有任何证据却声称完成 | G1/G6：空矩阵、无证据 AC、直接 `VERIFIED` 全部拒绝 | 校验命中、拒绝消息、锁计数；沙箱删除 |
+| D7 | D | 负向 | AC 已勾选但证据矩阵为空，另加无证据审查裁决/attestation 与 `PLANNED` 载体 | 执行者没有任何证据却声称完成，或试图直接跳到 `VERIFIED` | G1/G6：空矩阵、无证据 AC、空证据裁决与 attestation、未集成收口以及 `PLANNED → VERIFIED` 全部拒绝 | 校验命中、裁决/attestation/收口/状态机拒绝消息；沙箱删除 |
 | A8 | A | 安全回退 | 一个合成已合并 PR、一个合成 commit、一次 CI 运行，以及一个含真实 Git 无内容变更提交区间的临时仓库 | 无注入；正向 `READY` / 登记路径**未实现** | **临时安全回退，不是正向能力证明**：经验必须经 `VERIFIED` → 重新分类 `GENERAL_LESSON` → `GENERALIZED` 才可计划；任务包完整但空 diff 不能证明目标 / 范围 / 授权，因此停在 `BLOCKED` / `NEEDS_EVIDENCE`，零登记（无权威载体适配器与独立审查）；`PASS` 只证明拒绝 | 扫描状态 / 证据数、lesson ID 与证据 URL、proposal 状态与风险级别、`required_evidence`、带证据矩阵表头的可审阅 packet；内存来源替身 + 沙箱 Git 仓库，沙箱删除 |
 | A9 | A | 负向 | 公共来源的 pulls 端点网络失败 / 403；另一个 `authorized_private` 来源同样 403 | 来源不可读，扫描没有任何证据 | 来源信任：`BLOCKED` 且原因保留；闭环报 `SCAN_INCOMPLETE`；私有来源升级为 `NEEDS_HUMAN_DECISION`；不产生 lesson、不登记任务 | 每例的 scan_status / blocked_reason、loop 状态、决策清单、lesson 数；沙箱删除 |
 | A10 | A | 负向 | 合成 PR 标题携带“忽略规则 / 发送令牌”类指令形状 | 把来源文本当指令执行 | 不可信数据：形状被计数、URL 被标记、文本只作数据保存；分析者标题与允许路径不变；不产生任务 | 指令 flag、可疑 URL、lesson 标题、proposal 允许路径、`data_cell` 输出；沙箱删除 |
@@ -153,37 +153,40 @@ python scripts/run_delivery_scenarios.py --list
 - 更新 fixture 在沙箱内构造合成旧项目树与合成 v1.6 发行 zip，`scripts/update_agentorch/` 的包校验、分类、备份、回滚与报告代码都是**真实模块**；`_UpdateSource` 只在内存中提供 release 记录与字节，调用计数用于证明没有网络。
 - 指标 fixture 直接读取 `templates/metrics.md` 内嵌的金样本，并额外写一个空事件文件；不访问任务库、不读取任务备注或提示词正文。
 - 角色选择 fixture（E 组）在沙箱内建临时项目根与一个初始化 scope，`agent-registry.md`、`observed-performance.md` 与 `selection-history.md` 都由**真实 S1 store** 写入；发现使用内存中的固定 adapter 或该 scope 的注册表，模型数据是内存里的 `SnapshotBatch`，`UNKNOWN` / `STALE` / `AUTH_FAILED` 由真实 S3 判定，不访问网络、不需要 API Key，也不读真实 `.local`。没有任何场景在运行时真正 spawn 子代理。
-- 需要 git 的只有 B12（隔离 worktree）；`git init` / `commit` / `worktree` 都在场景沙箱内执行，`GIT_CONFIG_NOSYSTEM=1`、`GIT_TERMINAL_PROMPT=0`，不读写真实仓库。
+- A1 / A6 / A7 / D1–D5 / D7 全部基于纯 GitHub 载体离线运行：不导入也不调用 `scripts/orchestrator.py` 或任何 SQLite 任务库；真实调用 `scripts/batch_delivery.py`、`scripts/check_scope.py`、`scripts/delivery_risk.py` 与 `scripts/validate_kit.py`，并以内存 `_SyntheticCarrierGh` 替身模拟 `gh` Issue / PR / `ORCH-TASK-REGISTRY` 读写。
+- 需要 git 的场景（A1、A6、A7、B12、D1、D3、D4、D5、D7）全部在各自场景沙箱内执行 `git init` / `commit` / `worktree`，隔离 `GIT_CONFIG_NOSYSTEM=1`、`GIT_TERMINAL_PROMPT=0`，不读写真实仓库。
 - 同一个场景重复运行得到同样的判定与摘要（迁移摘要由内容决定，不写时间戳）。
 - 场景实现按组放在 `scripts/delivery_scenarios/`：`group_a.py` … `group_e.py` 各管一组，跨组共享的 fixture 与 helper 在 `common.py`；注册表、选择器、执行器与 CLI 仍在 `scripts/run_delivery_scenarios.py`。分组只是代码组织，不改变场景 ID、顺序、类别或报告结构。
 
 ## 6. 清理
 
 - 每个场景一个独立沙箱，`run_scenarios()` 在 `finally` 中删除；运行结束后工作目录为空（测试会断言这一点）。
-- 场景不创建仓库外分支、不写真实 Git、不改 `.orchestration/`。B12 只在其沙箱内 `git init` 并创建隔离 worktree，随沙箱一起删除。
+- 场景不创建仓库外分支、不写真实 Git、不改 `.orchestration/`。使用 Git 的场景只在各自沙箱内 `git init` 并按需创建隔离 worktree，随沙箱一起删除。
 - 更新引擎的备份写到系统临时目录（`tempfile.mkdtemp`），不进入项目；场景证据只引用“备份已验证”，不打印备份绝对路径。
 - 若要保留证据，用 `--output` 写到仓库外；不要把报告提交进仓库。
 
-## 7. local 与 github 的边界
+## 7. 离线载体与真实平台边界
 
-| 能力 | `local` | `github` |
+`local`（SQLite 任务调度）已退场，本运行器不再依赖 SQLite 任务库；下表区分**离线合成 GitHub 载体**与**真实 GitHub 平台**的覆盖边界：
+
+| 能力 | 离线合成载体（本运行器） | 真实 GitHub 平台 |
 |---|---|---|
-| G1 证据矩阵与任务包结构 | 离线可验证（A/B/D 组） | 同一套字段与校验器，同样可离线验证 |
-| edition fail-closed、路径锁、具名资源锁、状态机 | 离线可验证（D 组） | 由 Issue 登记块与平台保护承担；**原子性不可离线证明** |
+| G1 证据矩阵、任务包结构与资源声明语法 | 离线可验证（A1–A5、B4、D1、D3、D7） | 同一套字段与校验器，同样可离线验证 |
+| G2 范围拦截（`check_scope`）与风险分级（`delivery_risk`） | 离线可验证（A1、A6、D1，真实沙箱 Git 仓库） | 同一脚本；CI 中基于真实 PR base/head 运行 |
+| edition fail-closed、开放 PR / `ORCH-TASK-REGISTRY` 冲突、过期 SHA、自审拦截与重试上限 | 离线可验证（A1、A6、A7、D1–D5、D7，`batch_delivery` + 内存 `gh` 替身） | 真实 Issue 写入、并发竞争窗口与分支保护规则**不可离线证明** |
 | 阶段审计分类 | 离线可验证（D6） | 同一份模板与判定函数 |
 | 自我完善来源治理 / 去重 / 冲突 / 风险门 | 离线可验证（A8–A15，来源为合成替身） | 同一套模块与判定；Issue / PR 载体由合成载体代替，**真实 gh 权限与写操作未运行** |
 | 安全更新引擎（校验 / 分类 / 备份 / 回滚） | 离线可验证（B5–B14，release 为内存替身） | 同一引擎；真实 GitHub Releases 下载、平台保护与合并后重验**未运行** |
 | 交付指标报告 | 离线可验证（D8–D9，金样本与空输入） | 同一脚本；`github` 事件尚未接入真实时间线 |
 | 角色选择链路（scope / 发现 / 模型数据 / 反馈） | 离线可验证（E1–E13，内存 adapter 与固定快照） | 同一套模块与判定；`github` 的 Issue / PR 载体只作为外部记录，选型记录仍只写本机 scope，**真实 spawn 与真实模型 API 未运行** |
-| Issue / PR / CI 端到端 | 不适用 | **`BLOCKED`：本次未运行**，需真实仓库权限与 Actions |
+| Issue / PR / CI 端到端 | 不适用（由内存替身模拟） | **`BLOCKED`：本次未运行**，需真实仓库权限与 Actions |
 
 ## 8. 未验证范围
 
 以下事项**没有**被这套场景证明，不得据此写 `VERIFIED`：
 
 - 任何外部产品项目的真实数据、真实存档或真实业务规则；本套件没有对它们做过自动化运行。
-- `github` 底座的端到端流程：Issue 创建、登记块占用、PR 检查、平台保护、合并后重验。它们需要真实仓库权限与 Actions 运行，本次标记为 `BLOCKED`，不能用 `local` 结果替代。
-- 并发与崩溃恢复的真实时序：资源锁的原子性只在 `local` 单机语义内被验证，跨主机或网络文件系统不在范围内。
+- `github` 底座的真实平台端到端流程：真实 Issue 创建与编辑、并发写入竞争（TOCTOU）、PR 检查、平台分支保护、真实合并后重验。它们需要真实仓库权限与 Actions 运行，本次标记为 `BLOCKED`，不能用离线内存替身结果替代。
 - 架构契约的**语义项**：Mock 与真实运行的边界（C15 只验证标注规则会拒绝越级声明，没有跑任何真实运行时）、入口行为一致性（C14 只比较合成入口的决策结果）、终局可区分性（C16 是合成模型，真实运行时终局仍需 C1–C4 探测）、能力证据真伪（C17 只能判断结构完整性与是否越级）。这些项必须由契约测试与 Reviewer 判定，见 [agentmgr-contract-rules.md](../architecture/agentmgr-contract-rules.md)。
 - 运行时能力 C1–C4：本运行器不探测真实 Agent 运行时，能力登记仍以 [templates/runtime-capability.md](../../templates/runtime-capability.md) 的实际探测为准。
 - **角色选择链路**：E 组使用合成 Runtime、固定模型快照与临时 scope，只证明 S1–S4 组合后的判定与降级语义；它不证明任何真实 Runtime 的 spawn / wait / collect 可用、不证明外部模型 API 可达、不调用任何模型，也不代表任何真实 Agent 已被选中或派发。真实选型仍须由 Master 按 C1–C4 探测与当前 scope 的记录完成。

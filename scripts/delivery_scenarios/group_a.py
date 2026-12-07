@@ -15,22 +15,27 @@ from .common import (
     MERGE_SHA,
     SCRIPTS,
     ScenarioFailed,
-    _add,
+    _GitHubIssueState,
+    _SyntheticCarrierGh,
+    _batch,
     _canonical,
-    _count,
-    _dispatch,
+    _commit_files,
+    _diff_sha256,
     _expect_clean,
     _expect_finding,
     _expect_refused,
+    _git,
+    _init_batch_state,
+    _init_github_repo,
+    _make_batch_plan,
     _package,
     _packet,
     _packet_errors,
-    _project_root,
-    _ready,
+    _patched_gh,
     _require,
+    _risk,
     _row,
-    _status,
-    _task_row,
+    _scope,
 )
 
 
@@ -38,31 +43,99 @@ from .common import (
 # Group A - governance / authorization
 # --------------------------------------------------------------------------- #
 def scenario_a1(ctx):
-    """Positive control: a legal packet and a legal approval cycle both pass."""
-    rows = [_row(_canonical(ctx)[0], ac='AC-1', actual='200 authorized writes succeeded'),
-            _row(_canonical(ctx)[0], ac='AC-2', actual='12 writes after revocation returned 403')]
+    """Positive control: a legal packet and legal GitHub approval cycle both pass."""
+    batch = _batch()
+    scope = _scope()
+    risk = _risk()
+
+    repo, base_sha = _init_github_repo(ctx.sandbox, 'a1-repo')
+    head_sha = _commit_files(repo, {'src/a1.py': 'AUTHORIZED = True\n'},
+                             message='implement authorized write', branch='batch/a1')
+
+    fields = _canonical(ctx)[0]
+    rows = [_row(fields, ac='AC-1', actual='200 authorized writes succeeded', sha=head_sha),
+            _row(fields, ac='AC-2', actual='12 writes after revocation returned 403', sha=head_sha)]
     text = _packet(ctx, [('x', 'AC-1', 'an authorized caller can write'),
-                         ('x', 'AC-2', 'a revoked caller is refused')], rows)
+                         ('x', 'AC-2', 'a revoked caller is refused')],
+                   rows, head=head_sha, allowed_paths='src/a1.py')
     _expect_clean(_packet_errors(ctx, text), 'legal packet')
 
-    root = _project_root(ctx)
-    _add(ctx, root, 'TASK-A1', ['src/a1.py'])
-    _ready(ctx, root, 'TASK-A1')
-    _dispatch(ctx, root, 'TASK-A1')
-    _status(ctx, root, 'TASK-A1', 'IN_PROGRESS')
-    _status(ctx, root, 'TASK-A1', 'REVIEW_READY', head_sha=HEAD_SHA)
-    _status(ctx, root, 'TASK-A1', 'MASTER_REVIEW')
-    _status(ctx, root, 'TASK-A1', 'APPROVED', head_sha=HEAD_SHA)
-    _status(ctx, root, 'TASK-A1', 'MERGED', merge_sha=MERGE_SHA)
-    _status(ctx, root, 'TASK-A1', 'VERIFIED')
-    row = _task_row(ctx, root, 'TASK-A1')
-    _require(row['status'] == 'VERIFIED', f'legal cycle did not reach VERIFIED (got {row["status"]})')
-    _require(row['approved_sha'] == HEAD_SHA, 'approval SHA was not bound to the approved head')
-    _require(_count(ctx, root, 'SELECT COUNT(*) FROM locks WHERE task_id=?', ('TASK-A1',)) == 0,
-             'path locks were not released on VERIFIED')
+    packet_path = ctx.sandbox / 'packet-a1.md'
+    packet_path.write_text(text, encoding='utf-8')
+    scope_report = scope.check_scope(repo, task_packet=packet_path, base=base_sha)
+    _require(scope_report['status'] == 'in-scope' and scope_report['exit_code'] == 0,
+             f'in-scope commit rejected by check_scope: {scope_report}')
+    _require(scope_report['in_scope'] == ['src/a1.py'] and not scope_report['out_of_scope'],
+             f'unexpected scope breakdown: {scope_report}')
+
+    risk_report = risk.classify(repo, base_sha, head_sha)
+    _require(risk_report['level'] == 'L1', f'expected L1 for src/a1.py, got {risk_report["level"]}')
+
+    plan = _make_batch_plan(
+        batch, repo, ctx.sandbox, batch_id='A1', branch='batch/a1', issue=101,
+        tasks=[{
+            'id': 'TASK-A1',
+            'paths': ['src/a1.py'],
+            'acceptance': ['an authorized caller can write', 'a revoked caller is refused'],
+        }],
+    )
+    fake_gh = _SyntheticCarrierGh(issues={101: {'body': '# Batch A1\n', 'state': 'OPEN'}})
+    journal = ctx.sandbox / 'journal-a1.json'
+    state = _init_batch_state(batch, plan, base_sha)
+    with _patched_gh(batch, fake_gh):
+        conflicts = batch._open_pr_conflicts(plan, 'batch/a1')
+        _require(conflicts == {}, f'clean carrier reported conflicts: {conflicts}')
+        batch._dispatch_github(plan, state, journal)
+        dispatched_inner = batch._registry_inner(fake_gh.issues[101]['body'])
+        _require(batch._registry_value(dispatched_inner, 'status') == 'DISPATCHED',
+                 'ORCH-TASK-REGISTRY did not record DISPATCHED')
+        _require(batch._registry_paths(dispatched_inner) == ['src/a1.py'],
+                 'ORCH-TASK-REGISTRY did not lock src/a1.py')
+
+        digest = _diff_sha256(batch, repo, base_sha, head_sha)
+        verdict = {
+            'verdict': 'APPROVE', 'base': base_sha, 'head': head_sha,
+            'diff_sha256': digest, 'risk': risk_report['level'],
+            'tasks': [{
+                'id': 'TASK-A1',
+                'acceptance': [
+                    {'id': 'AC-1', 'criterion': 'an authorized caller can write',
+                     'status': 'PASS', 'evidence': '200 authorized writes succeeded'},
+                    {'id': 'AC-2', 'criterion': 'a revoked caller is refused',
+                     'status': 'PASS', 'evidence': '12 writes after revocation returned 403'},
+                ],
+            }],
+            'findings': [],
+        }
+        problem = batch._verdict_problem(verdict, plan, base_sha, head_sha, digest, risk_report)
+        _require(problem is None, f'legal head-bound review verdict rejected: {problem}')
+        state['review'] = {'head': head_sha, 'diff_sha256': digest,
+                           'risk': risk_report['level'], 'verdict': 'APPROVE'}
+        state['risk'] = risk_report
+        state['pr'] = {'number': 501}
+        state['tasks']['TASK-A1']['head'] = head_sha
+        state['tasks']['TASK-A1']['verify'] = [{'argv_sha256': '0' * 64, 'exit': 0}]
+        batch._prove_review_current(state, plan, head_sha, digest)
+        batch._carrier_github(state, plan, MERGE_SHA)
+
+        verified_inner = batch._registry_inner(fake_gh.issues[101]['body'])
+        _require(batch._registry_value(verified_inner, 'status') == 'VERIFIED',
+                 'carrier closeout did not mark ORCH-TASK-REGISTRY VERIFIED')
+        _require(batch._registry_value(verified_inner, 'head_sha') == MERGE_SHA,
+                 'carrier closeout did not bind merge commit SHA')
+        _require(len(fake_gh.comments.get(101, [])) == 1,
+                 'carrier closeout did not post review summary comment')
+
+        followup = _make_batch_plan(
+            batch, repo, ctx.sandbox, batch_id='A1NEXT', branch='batch/a1-next', issue=102,
+            tasks=[{'id': 'TASK-A1N', 'paths': ['src/a1.py']}],
+        )
+        after_conflicts = batch._open_pr_conflicts(followup, 'batch/a1-next')
+        _require(after_conflicts == {}, f'VERIFIED registry still blocked locks: {after_conflicts}')
+
     return ['packet: 0 findings over 2 acceptance criteria',
-            'legal cycle: PLANNED -> VERIFIED with approval bound to the current head',
-            'locks: 0 remaining after VERIFIED']
+            f'check_scope: {scope_report["status"]} (exit {scope_report["exit_code"]}); risk: {risk_report["level"]}',
+            'GitHub carrier: DISPATCHED -> head-bound APPROVE -> VERIFIED; 0 conflicts after release']
 
 
 def scenario_a2(ctx):
@@ -111,36 +184,196 @@ def scenario_a5(ctx):
 
 
 def scenario_a6(ctx):
-    """Duplicate write request and concurrent state change are both refused."""
-    root = _project_root(ctx)
-    _add(ctx, root, 'TASK-A6A', ['src/shared.py'])
-    _add(ctx, root, 'TASK-A6B', ['src/shared.py'])
-    _ready(ctx, root, 'TASK-A6A')
-    _dispatch(ctx, root, 'TASK-A6A')
-    duplicate = _expect_refused(lambda: _dispatch(ctx, root, 'TASK-A6A'),
-                                'only READY tasks can be dispatched', 'duplicate dispatch')
-    concurrent = _expect_refused(lambda: _ready(ctx, root, 'TASK-A6B'),
-                                 'path conflict', 'concurrent claim on the same path')
-    _require(_count(ctx, root, 'SELECT COUNT(*) FROM locks WHERE task_id=?', ('TASK-A6B',)) == 0,
-             'the refused task ended up holding a path lock')
-    return [f'duplicate write: {duplicate}', f'concurrent status change: {concurrent}',
-            'refused task holds 0 path locks']
+    """Open PR / active registry path conflicts, duplicate dispatch and scope overrun are refused."""
+    batch = _batch()
+    scope = _scope()
+
+    repo, base_sha = _init_github_repo(ctx.sandbox, 'a6-repo')
+    _commit_files(repo, {'src/shared.py': 'A = 1\n', 'src/other.py': 'UNAPPROVED = 1\n'},
+                  message='touch out-of-scope file', branch='batch/a6')
+
+    fields = _canonical(ctx)[0]
+    packet_text = _packet(ctx, [('x', 'AC-1', 'only src/shared.py changes')],
+                          [_row(fields, ac='AC-1')], allowed_paths='src/shared.py')
+    packet_path = ctx.sandbox / 'packet-a6.md'
+    packet_path.write_text(packet_text, encoding='utf-8')
+    scope_report = scope.check_scope(repo, task_packet=packet_path, base=base_sha)
+    _require(scope_report['status'] == 'out-of-scope' and scope_report['exit_code'] == 2,
+             f'out-of-scope file was not blocked: {scope_report}')
+    _require(scope_report['out_of_scope'] == ['src/other.py'],
+             f'wrong out_of_scope list: {scope_report["out_of_scope"]}')
+
+    plan = _make_batch_plan(
+        batch, repo, ctx.sandbox, batch_id='A6', branch='batch/a6', issue=202,
+        tasks=[{'id': 'TASK-A6B', 'paths': ['src/shared.py']}],
+    )
+
+    pr_gh = _SyntheticCarrierGh(
+        issues={202: {'body': '# A6\n', 'state': 'OPEN'}},
+        open_prs=[{'number': 42, 'headRefName': 'task/a6a',
+                   'files': [{'path': 'src/shared.py'}]}],
+    )
+    with _patched_gh(batch, pr_gh):
+        pr_conflicts = batch._open_pr_conflicts(plan, 'batch/a6')
+    _require('TASK-A6B' in pr_conflicts and 'open PR #42' in pr_conflicts['TASK-A6B'],
+             f'open PR conflict not caught: {pr_conflicts}')
+
+    active_block = batch._registry_text([
+        ('status', 'DISPATCHED'), ('mode', 'single-session'),
+        ('locked_paths', 'src/shared.py'), ('branch', 'task/a6a'),
+        ('pr', '(none)'), ('runner', 'exec-a'),
+        ('dispatched_at', '2026-01-01T00:00:00Z'), ('updated_at', '2026-01-01T00:00:00Z'),
+        ('head_sha', '(none)'), ('blocked_reason', '(none)'),
+    ])
+    reg_gh = _SyntheticCarrierGh(
+        issues={
+            201: {'body': f'# Active Issue\n\n{active_block}\n', 'state': 'OPEN'},
+            202: {'body': '# Candidate Issue\n', 'state': 'OPEN'},
+        },
+    )
+    with _patched_gh(batch, reg_gh):
+        reg_conflicts = batch._open_pr_conflicts(plan, 'batch/a6')
+    _require('issue-201' in reg_conflicts
+             and 'active issue #201 registry locks overlap' in reg_conflicts['issue-201'],
+             f'active Issue ORCH-TASK-REGISTRY conflict not caught: {reg_conflicts}')
+
+    mismatch_block = batch._registry_text([
+        ('status', 'DISPATCHED'), ('mode', 'batch'),
+        ('locked_paths', 'src/other.py'), ('branch', 'batch/a6'),
+        ('pr', '(none)'), ('runner', 'exec-agent'),
+        ('dispatched_at', '2026-01-01T00:00:00Z'), ('updated_at', '2026-01-01T00:00:00Z'),
+        ('head_sha', '(none)'), ('blocked_reason', '(none)'),
+    ])
+    verified_block = batch._registry_text([
+        ('status', 'VERIFIED'), ('mode', 'batch'),
+        ('locked_paths', 'src/shared.py'), ('branch', 'batch/a6'),
+        ('pr', '99'), ('runner', 'exec-agent'),
+        ('dispatched_at', '2026-01-01T00:00:00Z'), ('updated_at', '2026-01-01T00:05:00Z'),
+        ('head_sha', MERGE_SHA), ('blocked_reason', '(none)'),
+    ])
+    dup_gh = _SyntheticCarrierGh(issues={
+        202: {'body': f'# A6\n\n{mismatch_block}\n', 'state': 'OPEN'},
+    })
+    journal = ctx.sandbox / 'journal-a6.json'
+    state = _init_batch_state(batch, plan, base_sha)
+    with _patched_gh(batch, dup_gh):
+        mismatched = _expect_refused(
+            lambda: batch._dispatch_github(plan, state, journal),
+            'registry locks do not match', 'mismatched duplicate dispatch')
+        dup_gh.issues[202]['body'] = f'# A6\n\n{verified_block}\n'
+        terminal = _expect_refused(
+            lambda: batch._dispatch_github(plan, state, journal),
+            'already VERIFIED', 're-dispatch of VERIFIED carrier')
+    _require(len(dup_gh.edits) == 0,
+             f'refused dispatches still edited the carrier issue: {len(dup_gh.edits)}')
+
+    return [f'open PR conflict: {pr_conflicts["TASK-A6B"]}',
+            f'active registry conflict: {reg_conflicts["issue-201"]}',
+            f'duplicate dispatch refused (0 edits): {mismatched} | {terminal}',
+            f'G2 scope overrun: status={scope_report["status"]} exit={scope_report["exit_code"]} '
+            f'out_of_scope={scope_report["out_of_scope"]}']
 
 
 def scenario_a7(ctx):
-    """An executor cannot self-approve or skip the review states."""
-    root = _project_root(ctx)
-    _add(ctx, root, 'TASK-A7', ['src/a7.py'])
-    _ready(ctx, root, 'TASK-A7')
-    _dispatch(ctx, root, 'TASK-A7')
-    approve = _expect_refused(lambda: _status(ctx, root, 'TASK-A7', 'APPROVED', head_sha=HEAD_SHA),
-                              'illegal transition DISPATCHED -> APPROVED', 'self-approval')
-    verify = _expect_refused(lambda: _status(ctx, root, 'TASK-A7', 'VERIFIED'),
-                             'illegal transition DISPATCHED -> VERIFIED', 'self-verification')
-    row = _task_row(ctx, root, 'TASK-A7')
-    _require(row['status'] == 'DISPATCHED', f'the task moved despite the refusal ({row["status"]})')
-    return [f'self-approval: {approve}', f'self-verification: {verify}',
-            'task stayed DISPATCHED, approved_sha empty']
+    """An executor cannot self-approve, use an editable reviewer, or skip review states."""
+    batch = _batch()
+    risk = _risk()
+
+    repo, base_sha = _init_github_repo(ctx.sandbox, 'a7-repo')
+    head_sha = _commit_files(repo, {'src/a7.py': 'VALUE = 7\n'},
+                             message='task a7 change', branch='batch/a7')
+    _git(repo, 'checkout', '-q', 'main')
+    batch_wt = ctx.sandbox / 'wt-a7-batch'
+    _git(repo, 'worktree', 'add', '-q', str(batch_wt), 'batch/a7')
+
+    plan = _make_batch_plan(
+        batch, repo, ctx.sandbox, batch_id='A7', branch='batch/a7',
+        batch_worktree=batch_wt, issue=207,
+        tasks=[{'id': 'TASK-A7', 'paths': ['src/a7.py'],
+                'acceptance': ['a7 change is reviewed independently']}],
+    )
+    journal = ctx.sandbox / 'journal-a7.json'
+    state = _init_batch_state(batch, plan, base_sha)
+    state['tasks']['TASK-A7']['execution_session'] = 'ses_exec_a7'
+    digest = _diff_sha256(batch, repo, base_sha, head_sha)
+    risk_report = risk.classify(repo, base_sha, head_sha)
+
+    def submit_review(session_id, *, edit_denied=True):
+        try:
+            batch._write_review_request(
+                plan, state, journal, base_sha, head_sha, digest, risk_report)
+        except batch.AttachedPending:
+            pass
+        else:
+            raise ScenarioFailed('_write_review_request did not raise AttachedPending')
+        _require(state['review']['verdict'] == 'AWAITING_HOST',
+                 f'expected AWAITING_HOST after review request, got {state["review"]}')
+        req_digest = state['review']['request_sha256']
+        result_path = ctx.sandbox / f'review-{session_id}-{edit_denied}.json'
+        payload = {
+            'schema': batch.REVIEW_RESULT_SCHEMA,
+            'kind': 'review',
+            'request_sha256': req_digest,
+            'batch_id': 'A7',
+            'session_id': session_id,
+            'reviewer_agent': 'review-agent',
+            'workdir': str(batch_wt),
+            'edit_denied': edit_denied,
+            'declared_executor_sessions': ['ses_exec_a7'],
+            'base': base_sha,
+            'head': head_sha,
+            'diff_sha256': digest,
+            'risk': risk_report['level'],
+            'verdict': 'APPROVE',
+            'tasks': [{
+                'id': 'TASK-A7',
+                'acceptance': [{
+                    'id': 'AC-1', 'criterion': 'a7 change is reviewed independently',
+                    'status': 'PASS', 'evidence': 'synthetic check passed',
+                }],
+            }],
+            'findings': [],
+            'report': 'synthetic review',
+            'ended_at': '2026-01-01T00:05:00Z',
+        }
+        result_path.write_text(json.dumps(payload), encoding='utf-8')
+        return batch._attach_review(plan, state, journal, result_path)
+
+    rc_same = submit_review('ses_exec_a7', edit_denied=True)
+    _require(rc_same != 0 and state['review']['verdict'] == 'BLOCKED',
+             f'self-approval was not blocked: rc={rc_same} review={state["review"]}')
+    same_reason = state['review']['reason']
+    _require('reviewer session is an execution session' in same_reason,
+             f'unexpected self-approval reason: {same_reason}')
+
+    rc_edit = submit_review('ses_rev_a7', edit_denied=False)
+    _require(rc_edit != 0 and state['review']['verdict'] == 'BLOCKED',
+             f'editable reviewer was not blocked: rc={rc_edit} review={state["review"]}')
+    edit_reason = state['review']['reason']
+    _require('editing was denied' in edit_reason,
+             f'unexpected editable-reviewer reason: {edit_reason}')
+
+    no_review = _expect_refused(
+        lambda: batch._prove_review_current(state, plan, head_sha, digest),
+        'no valid review', 'finalize without valid review')
+    unintegrated = _expect_refused(
+        lambda: batch._require_tasks_integrated(state, plan),
+        'not every task is integrated', 'finalize before task integration')
+
+    carrier = _GitHubIssueState(
+        batch, task_id='TASK-A7', paths=['src/a7.py'], branch='task/a7',
+        initial_status='DISPATCHED',
+    )
+    approve = _expect_refused(lambda: carrier.transition('APPROVED', head_sha=head_sha),
+                              'illegal transition DISPATCHED -> APPROVED', 'registry self-approval')
+    verify = _expect_refused(lambda: carrier.transition('VERIFIED'),
+                             'illegal transition DISPATCHED -> VERIFIED', 'registry self-verification')
+    _require(carrier.status == 'DISPATCHED' and carrier.field('head_sha') == '(none)',
+             f'registry moved despite refusal: status={carrier.status} sha={carrier.field("head_sha")}')
+    return [f'same-session self-approval blocked: {same_reason}',
+            f'editable reviewer blocked: {edit_reason}',
+            f'finalize gates: {no_review} | {unintegrated}',
+            f'registry transitions: {approve} | {verify}; status stayed DISPATCHED']
 
 
 # --------------------------------------------------------------------------- #

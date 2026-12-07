@@ -60,7 +60,6 @@ L2_EXACT = frozenset({
     'scripts/check_drift.py',
     'scripts/check_scope.py',
     'scripts/verification_profile.py',
-    'scripts/autonomous_delivery.py',
     'scripts/batch_delivery.py',
     'scripts/delivery_risk.py',
 })
