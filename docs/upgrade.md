@@ -108,7 +108,7 @@ ERROR: docs/PROJECT.md: missing required key `edition` in <项目根>\docs/PROJE
 规则只有四条：**一行**、**以 `-` 或 `*` 开头**、**冒号后只写取值**、**不加引号 / 括号 / 斜杠 / 大小写变体**（`LOCAL`、`Local` 都不合法）。
 
 - 同时把 `.orchestration/config.json` 里残留的 `edition` 删掉（不删也不影响，但会多一行 `legacy key is ignored`）。
-- `github` 底座写 ``- `edition`: github``；底座切换是单向、一次性动作，切换规则见 [docs/orchestration.md](orchestration.md) 第 6 节，**不要**为了升级把 `local` 项目写成 `github`。
+- `github` 底座写 ``- `edition`: github``；底座切换是单向、一次性动作，切换规则见 [docs/orchestration.md](../kit/orchestration.md) 第 6 节，**不要**为了升级把 `local` 项目写成 `github`。
 
 ### 3.5 自检
 
@@ -451,7 +451,7 @@ checked: 47 manifest file(s); missing 0, modified 1, unknown 0, project-profile 
 
 任务库层面的回退（以下**未实测**，属人工操作，动手前先停止派发）：`python scripts/orchestrator.py backup` 生成的 `.orchestration/backups/state-<时间戳>.sqlite3`，在确认没有其它会话在用任务库后，用它替换 `.orchestration/state.sqlite3` 即可回到备份时刻。
 
-**回退的硬边界**：任何回退都不得造成双写——同一个任务不能同时在 `local` 任务库和 GitHub Issue 里维护状态。底座切换与回退规则见 [docs/orchestration.md](orchestration.md) 第 6 节。
+**回退的硬边界**：任何回退都不得造成双写——同一个任务不能同时在 `local` 任务库和 GitHub Issue 里维护状态。底座切换与回退规则见 [docs/orchestration.md](../kit/orchestration.md) 第 6 节。
 
 ## 9. 本轮实测记录
 
@@ -896,3 +896,24 @@ APPLY 后的可核对事实：
   4. **数据回归**：`python scripts/validate_kit.py` 退出码 0（`tree mode downstream`，131 required）；`docs/PROJECT.md`、`docs/PLAN.md` 与项目自有文件的 SHA256 与备份逐字节一致；确认安装根无 `.orchestration/`、无 `editions/local/`。
 - **回退**：迁移后要回到旧行为，只能整体回到已发布的 `AgentOrch-2.0.0.zip` 并用该版本恢复任务库。主线不提供 `github` → `local` 同步回退，也不把 Issue / PR 状态导回 SQLite。
 - **未验证 / 限制**：候选尚未发布，上述升级拒绝与迁移使用内存 Release 记录 + 本地候选字节，不是 HTTPS 客户端到真实 `v3.0.0` Release 的端到端。候选包已在候选 head 上用 `scripts/build_release.py --release-version 3.0.0` 构建并通过自检 a–m（926,180 bytes，SHA256 `e94d04b5…b198`），`tests/test_release_drift.py` 的版本断言已按 Master 授权同步；AC-4 的正式发布仍待所有者按 #192 授权。详见 `release/README.md` §5.1.7。
+
+## 19. 迁移十二：`v3.x`（`Format 1.7`）→ `v4.0.0`（`Format 2.0`）纯 GitHub 化整合（MAJOR）
+
+`v4.0.0`（`Format 2.0`，Issue #322）完成纯 GitHub 架构的最终目录与契约收口：
+
+- **路径迁移**：原 `editions/github/` 下 5 份工作流文件并入 `kit/`，与 `kit/orchestration.md` 合并构成唯一的 6 文件随包规则目录：
+  - `editions/github/active-task-registry.md` → `kit/active-task-registry.md`
+  - `editions/github/execution.md` → `kit/execution.md`
+  - `editions/github/issue-template.md` → `kit/issue-template.md`
+  - `editions/github/master.md` → `kit/master.md`
+  - `editions/github/pr-template.md` → `kit/pr-template.md`
+- **清理项**：
+  1. 复核 `editions/github/` 下有无本地改动后，删除整个 `editions/` 目录；
+  2. 若仓库内残留非随包指针 `docs/orchestration.md`，予以删除（唯一核心契约在 `kit/orchestration.md`）；
+  3. 从 `docs/PROJECT.md` 中移除已无用的 `edition` 键（项目自有文件，升级器不会自动修改）；
+  4. 更新仓库内指向 `editions/github/*` 或 `docs/orchestration.md` 的文档链接为 `kit/*`。
+- **升级器安全行为**：`v4.0.0` 的 `scripts/update_agentorch/` 声明支持 `('1.7', '2.0')`：
+  - 当旧安装磁盘上仍存在 `editions/github/*` 时，升级器输出 `STOPPED_CONFLICT` + `HD-09`，逐条列出 `editions/github/* -> kit/*` 路径迁移与清理项，**绝不静默删除或改写宿主自定义文件**；
+  - 项目所有者复核并清理遗留 `editions/github/*` 后重跑升级，升级器将新 `kit/*`、脚本与 `MANIFEST.json` 安全写入并保持 `docs/` 及宿主自定义文件逐字节不变；
+  - 遇到未受支持的未知 Format（例如 `2.1` / `9.9`）或无法隔离的脏工作区时继续 fail-closed。
+- **上一代稳定线**：`v3.x`（`Format 1.7`）保留在已发布的 `v3.1.0`；暂不升级的下游项目可固定在 `v3.1.0`。

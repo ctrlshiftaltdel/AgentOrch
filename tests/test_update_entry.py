@@ -161,10 +161,19 @@ class EnvironmentInspectionTests(unittest.TestCase):
             self.assertFalse(environment['workspace']['is_git_repo'])
             self.assertFalse(environment['workspace']['dirty'])
 
-    def test_missing_edition_fails_closed_before_the_engine(self):
+    def test_missing_edition_defaults_to_github_in_format_2(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = support.ProjectTree(tmp)
             project.install(UPSTREAM_15, format_version='1.5')
+            environment = entry.inspect_environment(project.root)
+            self.assertEqual(environment['edition'], 'github')
+            self.assertIsNone(environment['edition_error'])
+
+    def test_invalid_edition_fails_closed_before_the_engine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = support.ProjectTree(tmp)
+            project.install(UPSTREAM_15, format_version='1.5')
+            project.write('docs/PROJECT.md', '# project config\n\n- `edition`: gitlab\n')
             source = support.FakeReleaseSource(support.release_info('v1.6', b''), b'')
             result = entry.prepare_update(project.root, '更新 AgentOrch', source=source)
             self.assertEqual(result['status'], 'STOPPED_INVALID_EDITION')
@@ -200,7 +209,7 @@ class EditionDeliveryTests(unittest.TestCase):
             message = payload['message']
             self.assertIn('retired', message)
             self.assertIn('v2.0.0', message)
-            self.assertIn('kit/orchestration.md section 6', message)
+            self.assertIn('GitHub-only', message)
             self.assertIn('Nothing was written', message)
             self.assertIsNone(payload['delivery'])
             self.assertIsNone(payload['gates'])

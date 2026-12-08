@@ -1440,27 +1440,26 @@ pathlib.Path.iterdir = injected
 sys.argv = [script]
 runpy.run_path(script, run_name='__main__')
 '''
-        # Only `github` ships; `editions/local/` is gone from REQUIRED, so the
-        # synthetic tree cannot contain it. The injection still proves the
-        # enumeration failure is reported and sanitized.
-        for edition in ('github',):
-            directory = agentorch / 'editions' / edition
+        # Format 2.0 consolidates all 6 shipped workflow files under `kit/`.
+        # The injection proves an enumeration failure on `kit/` is reported and sanitized.
+        for folder in ('kit',):
+            directory = agentorch / folder
             def check(proc, number):
                 output = proc.stdout + proc.stderr
                 self.assertNotEqual(proc.returncode, 0, output)
-                self.assertIn(f'editions/{edition}', output)
+                self.assertIn(f'{folder}', output)
                 self.assertIn(f'errno {number}', output)
                 self.assertNotIn(str(self.tmp), output)
                 self.assertNotIn('synthetic-secret-message', output)
                 self.assertNotIn('Traceback', output)
             for number in (errno.EACCES, errno.EIO):
-                with self.subTest(edition=edition, injected_errno=number):
+                with self.subTest(folder=folder, injected_errno=number):
                     proc = subprocess.run([sys.executable, '-I', '-B', '-c', injection,
                                            str(script), str(directory), str(number)],
                                           cwd=self.tmp, capture_output=True, text=True)
                     self.assertIn('INJECTION_REACHED', proc.stderr)
                     check(proc, number)
-            with self.subTest(edition=edition, real_permission=True):
+            with self.subTest(folder=folder, real_permission=True):
                 directory.chmod(0o111)
                 try:
                     try:
@@ -1469,7 +1468,7 @@ runpy.run_path(script, run_name='__main__')
                     except PermissionError:
                         proc = subprocess.run(cli, cwd=self.tmp, capture_output=True, text=True)
                         check(proc, errno.EACCES)
-                        self.assertIn(f'cannot enumerate agentorch/editions/{edition} '
+                        self.assertIn(f'cannot enumerate agentorch/{folder} '
                                       f'(errno {errno.EACCES})', proc.stdout)
                     else:
                         # Injected CLI cases above remain mandatory on privileged systems.
@@ -1560,11 +1559,11 @@ runpy.run_path(script,run_name='__main__')
     def test_validator_scan_isolated_late_error_fails_closed(self):
         import subprocess
         agentorch, _ = self._validator_complete_tree()
-        file = agentorch / 'editions/github/master.md'
+        file = agentorch / 'kit/master.md'
         file.write_bytes(file.read_bytes() + b'\n[synthetic](missing-link.md)\n')
         manifest_path = agentorch / 'MANIFEST.json'
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-        entry = next(e for e in manifest['files'] if e['path'] == 'editions/github/master.md')
+        entry = next(e for e in manifest['files'] if e['path'] == 'kit/master.md')
         data = file.read_bytes()
         entry['sha256'] = hashlib.sha256(data).hexdigest()
         entry['size'] = len(data)
@@ -1595,12 +1594,12 @@ sys.argv=[script]
 runpy.run_path(script,run_name='__main__')
 '''
         proc = subprocess.run([sys.executable, '-I', '-B', '-c', wrapper,
-                               str(script), str(agentorch / 'editions/github')],
+                               str(script), str(agentorch / 'kit')],
                               cwd=self.tmp, capture_output=True, text=True)
         output = proc.stdout + proc.stderr
         self.assertIn('LATE_EIO', proc.stderr)
         self.assertEqual(proc.returncode, 1, output)
-        self.assertIn('editions/github', output)
+        self.assertIn('kit', output)
         self.assertIn('errno 5', output)
         self.assertNotIn('synthetic-private-message', output)
         self.assertNotIn(str(self.tmp), output)
@@ -2263,16 +2262,17 @@ runpy.run_path(script,run_name='__main__')
 
     def _install_full_release(self):
         from unittest.mock import patch
-        from scripts import build_release
+        from scripts import build_release, check_drift
         from scripts.update_agentorch import sources
         source = self.tmp / 'full-source'
         files = build_release.collect_sources(build_release.read_required())
+        suite, version = check_drift.read_version(ROOT)
         for rel, data in files.items():
             target = source / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         (source / 'MANIFEST.json').write_bytes(
-            workspace._manifest_bytes(files, SUITE, FORMAT_VERSION))
+            workspace._manifest_bytes(files, suite, version))
         verified = verified_package(source)
         head = self._install_linked_worktree()
         plan = workspace.plan_isolated_onboarding(
@@ -2476,16 +2476,17 @@ runpy.run_path(script,run_name='__main__')
     def test_actual_isolated_install_passes_shipped_validator(self):
         import subprocess
         from unittest.mock import patch
-        from scripts import build_release
+        from scripts import build_release, check_drift
         from scripts.update_agentorch import sources
         source = self.tmp / 'full-source'
         files = build_release.collect_sources(build_release.read_required())
+        suite, version = check_drift.read_version(ROOT)
         for rel, data in files.items():
             target = source / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         (source / 'MANIFEST.json').write_bytes(
-            workspace._manifest_bytes(files, SUITE, FORMAT_VERSION))
+            workspace._manifest_bytes(files, suite, version))
         head = self._install_linked_worktree()
         plan = workspace.plan_isolated_onboarding(
             self.host, source_root=source, verified_source=verified_package(source))
@@ -4784,7 +4785,7 @@ runpy.run_path(script,run_name='__main__')
         self.assertIn('../../AGENTS.md', core)
         self.assertEqual((agentorch / 'kit' / '../../AGENTS.md').resolve(), host_agents)
         self.assertTrue(host_agents.is_file())
-        for rel in ('editions/github/master.md', 'templates/runtime-capability.md'):
+        for rel in ('kit/master.md', 'templates/runtime-capability.md'):
             path = agentorch / rel
             inline, definitions = markdown_relative_targets(path.read_text(encoding='utf-8'))
             self.assertTrue(
@@ -5922,6 +5923,11 @@ with patch.object(sources.GitHubReleaseSource, "fetch_release", return_value=rel
     def test_scope_store_uses_agentorch_root_inside_an_isolated_install(self):
         from scripts.agent_selection import scope
         self.install()
+        # Format 2.0 scope root detection checks VERSION.md + kit/orchestration.md
+        # (no longer scripts/orchestrator.py).
+        kit_contract = self.host / 'agentorch' / 'kit' / 'orchestration.md'
+        kit_contract.parent.mkdir(parents=True, exist_ok=True)
+        kit_contract.write_text('# Core contract\n', encoding='utf-8')
         store = scope.store_root(self.host)
         self.assertEqual(store, (self.host / 'agentorch' / '.local' / 'agent-orch').resolve())
         cwd = Path.cwd()
@@ -6212,22 +6218,20 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         return agentorch
 
     def test_managed_block_and_manual_name_the_layout_parameter(self):
-        block = workspace.managed_block(FORMAT_VERSION)
-        self.assertIn('--layout isolated', block)
-        self.assertIn('agentorch/scripts/orchestrator.py', block)
-        self.assertIn('agentorch/.local/orchestration/', block)
-        # The shipped manual is the github one; the retired local manuals are
-        # gone. It must still name the isolated layout and the state directory
-        # that only legacy archive maintenance uses.
-        manual = (ROOT / 'editions' / 'github' / 'master.md').read_text(encoding='utf-8')
-        self.assertIn('--layout isolated', manual)
-        self.assertIn('agentorch/.local/orchestration/', manual)
-        # Flat installs keep the historical bare command.
-        self.assertIn('python scripts/orchestrator.py init-plan', manual)
-        execution = (ROOT / 'editions' / 'github' / 'execution.md').read_text(encoding='utf-8')
-        # The execution prompt points at the master manual for layout details
-        # instead of repeating the isolated command itself.
-        self.assertIn('editions/github/master.md', execution)
+        block = workspace.managed_block('2.0')
+        self.assertIn('agentorch/kit/orchestration.md', block)
+        self.assertIn('agentorch/kit/master.md', block)
+        self.assertIn('agentorch/scripts/validate_kit.py', block)
+        self.assertIn('agentorch/.local/', block)
+        # Format 2.0 (#321/#322) removed orchestrator.py, .local/orchestration/ and editions/.
+        self.assertNotIn('orchestrator.py', block)
+        self.assertNotIn('.local/orchestration/', block)
+        self.assertNotIn('editions/', block)
+        manual = (ROOT / 'kit' / 'master.md').read_text(encoding='utf-8')
+        self.assertIn('validate_kit.py --init-plan', manual)
+        self.assertNotIn('scripts/orchestrator.py', manual)
+        execution = (ROOT / 'kit' / 'execution.md').read_text(encoding='utf-8')
+        self.assertIn('kit/master.md', execution)
         project = (ROOT / 'templates' / 'project.md').read_text(encoding='utf-8')
         self.assertIn('agentorch/.local', project)
 
@@ -6296,7 +6300,8 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         self.assertEqual(payload['status'], 'STOPPED_INVALID_EDITION')
         self.assertIn('retired', payload['message'])
         self.assertIn('v2.0.0', payload['message'])
-        self.assertIn('kit/orchestration.md section 6', payload['message'])
+        self.assertIn('GitHub-only', payload['message'])
+        self.assertIn('Nothing was written', payload['message'])
         self.assertIsNone(payload['delivery'])
         self.assertIsNone(payload['engine_report'])
         self.assertFalse((flat / '.orchestration').exists())

@@ -26,6 +26,7 @@ VERSIONS = ROOT / 'scripts' / 'update_agentorch' / 'versions.py'
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -133,7 +134,8 @@ class ManifestGenerationTests(unittest.TestCase):
         cases = {
             'AGENTS.md': 'core',
             'scripts/check_drift.py': 'core',
-            'editions/github/master.md': 'edition',
+            'kit/master.md': 'core',
+            'kit/orchestration.md': 'core',
             'templates/task-packet.md': 'template',
             'docs/PROJECT.md': 'project-profile',
             'PLAN.md': 'project-profile',
@@ -141,6 +143,16 @@ class ManifestGenerationTests(unittest.TestCase):
         for path, expected in cases.items():
             with self.subTest(path=path):
                 self.assertEqual(drift.classify_upstream(path), expected)
+        # Format 2.0 eliminates the `edition` category; Format 1.x legacy
+        # baselines keep reading `editions/*` as `edition` for upgrades.
+        self.assertNotIn('edition', drift.UPSTREAM_CATEGORIES)
+        self.assertEqual(drift._expected_manifest_category('kit/master.md', '2.0'), 'core')
+        self.assertEqual(drift._expected_manifest_category('editions/github/master.md', '2.0'), 'core')
+        self.assertEqual(drift._expected_manifest_category('editions/github/master.md', '1.7'), 'edition')
+        bad_v2 = drift.build_manifest({'kit/master.md': b'm'}, SUITE, '2.0')
+        bad_v2['files'][0]['category'] = 'edition'
+        errors = drift.manifest_structure_errors(bad_v2)
+        self.assertTrue(any('unknown category' in e for e in errors), errors)
 
     def test_local_only_classification_separates_extensions_from_unknown(self):
         self.assertEqual(drift.classify_local('src/app.py'), 'project-extension')
@@ -250,29 +262,29 @@ class ReleaseAssetNamingTests(unittest.TestCase):
             self.assertEqual(shipped['format_version'], FORMAT)
 
     def test_patch_archive_keeps_the_format_version_and_is_reproducible(self):
-        """1.7.0 is a release number: the top dir follows it, the Format does not."""
+        """4.0.0 is a release number: the top dir follows it, the Format is 2.0."""
         files = {
-            'docs/orchestration.md': b'# core\n',
-            'editions/local/master.md': b'# edition\n',
+            'kit/orchestration.md': b'# core\n',
+            'kit/master.md': b'# master\n',
         }
         suite, format_version = drift.read_version(ROOT)
-        self.assertEqual(format_version, '1.7')
+        self.assertEqual(format_version, '2.0')
         manifest = drift.build_manifest(files, suite, format_version)
-        self.assertEqual(manifest['format_version'], '1.7')
+        self.assertEqual(manifest['format_version'], '2.0')
         files[drift.MANIFEST_NAME] = drift.dumps_manifest(manifest).encode('utf-8')
         with tempfile.TemporaryDirectory() as tmp:
-            first = Path(tmp) / 'AgentOrch-1.7.0.zip'
+            first = Path(tmp) / 'AgentOrch-4.0.0.zip'
             second = Path(tmp) / 'second.zip'
-            self.builder.write_zip(first, files, 'AgentOrch-1.7.0')
-            self.builder.write_zip(second, files, 'AgentOrch-1.7.0')
+            self.builder.write_zip(first, files, 'AgentOrch-4.0.0')
+            self.builder.write_zip(second, files, 'AgentOrch-4.0.0')
             self.assertEqual(drift.sha256_bytes(first.read_bytes()),
                              drift.sha256_bytes(second.read_bytes()))
             with zipfile.ZipFile(first) as archive:
                 names = sorted(archive.namelist())
-                shipped = json.loads(archive.read(f'AgentOrch-1.7.0/{drift.MANIFEST_NAME}'))
-            self.assertEqual(names, sorted(f'AgentOrch-1.7.0/{rel}' for rel in files))
-            self.assertIn('AgentOrch-1.7.0/MANIFEST.json', names)
-            self.assertEqual(shipped['format_version'], '1.7')
+                shipped = json.loads(archive.read(f'AgentOrch-4.0.0/{drift.MANIFEST_NAME}'))
+            self.assertEqual(names, sorted(f'AgentOrch-4.0.0/{rel}' for rel in files))
+            self.assertIn('AgentOrch-4.0.0/MANIFEST.json', names)
+            self.assertEqual(shipped['format_version'], '2.0')
 
     def test_cli_rejects_a_v_prefixed_version_without_building(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -317,28 +329,30 @@ class VersionConsistencyTests(unittest.TestCase):
         self.assertIsNotNone(match, 'VERSION.md must declare "Release version: <x.y>"')
         return match.group(1)
 
-    def test_version_file_parses_as_suite_and_format_1_7(self):
-        self.assertEqual(drift.read_version(ROOT), (SUITE, '1.7'))
+    def test_version_file_parses_as_suite_and_format_2_0(self):
+        self.assertEqual(drift.read_version(ROOT), (SUITE, '2.0'))
 
     def test_release_tag_matches_the_format_version(self):
         release = self.release_version()
         _, format_version = drift.read_version(ROOT)
-        self.assertEqual(release, '3.1.0')
-        self.assertEqual(format_version, '1.7')
-        # A release number is not the Format contract: the current v3.1.0
-        # tag deliberately does NOT satisfy the historical rule, so the
-        # published v1.7.0 client fails closed instead of installing a package
-        # whose semantics it does not know. Both spellings of the tag must fail.
+        self.assertEqual(release, '4.0.0')
+        self.assertEqual(format_version, '2.0')
+        # A release number is not the Format contract: the current v4.0.0
+        # tag deliberately does NOT satisfy the historical rule, so an old
+        # client fails closed instead of installing Format 2.0 blindly.
         self.assertFalse(self.versions.tag_matches_format(f'v{release}', format_version))
-        self.assertFalse(self.versions.tag_matches_format('v3.1', format_version))
+        self.assertFalse(self.versions.tag_matches_format('v4.0', format_version))
         # The historical rule keeps accepting every tag whose major.minor equals
-        # the Format; the 1.7 patch tags still match Format 1.7.
-        self.assertTrue(self.versions.tag_matches_format('v1.7', format_version))
-        self.assertTrue(self.versions.tag_matches_format('v1.7.0', format_version))
-        self.assertTrue(self.versions.tag_matches_format('v1.7.1', format_version))
+        # the Format.
+        self.assertTrue(self.versions.tag_matches_format('v2.0', format_version))
+        self.assertTrue(self.versions.tag_matches_format('v2.0.0', format_version))
+        self.assertTrue(self.versions.tag_matches_format('v1.7', '1.7'))
+        self.assertTrue(self.versions.tag_matches_format('v1.7.0', '1.7'))
+        self.assertTrue(self.versions.tag_matches_format('v1.7.1', '1.7'))
+        self.assertFalse(self.versions.tag_matches_format('v1.7', format_version))
         self.assertFalse(self.versions.tag_matches_format('v1.5', format_version))
         # Historical compatibility: the 1.6 patch tags still match Format 1.6,
-        # and they must NOT be accepted by the current Format 1.7.
+        # and they must NOT be accepted by Format 2.0.
         self.assertTrue(self.versions.tag_matches_format('v1.6', '1.6'))
         self.assertTrue(self.versions.tag_matches_format('v1.6.1', '1.6'))
         self.assertTrue(self.versions.tag_matches_format('v1.6.2', '1.6'))
@@ -348,9 +362,10 @@ class VersionConsistencyTests(unittest.TestCase):
         self.assertFalse(self.versions.tag_matches_format('v1.6.2', format_version))
         self.assertFalse(self.versions.tag_matches_format('v1.6.3', format_version))
         self.assertFalse(self.versions.tag_matches_format('v1.5', '1.6'))
-        # The current updater accepts v3.1.0 through its explicit matrix, which
-        # is keyed on the package's Format, not on the release number: no matrix
-        # and a matrix missing 1.7 must fail closed.
+        # The current updater accepts v4.0.0 (Format 2.0) and v3.x (Format 1.7)
+        # through its explicit matrix, while failing closed on no matrix or an
+        # undeclared Format such as 1.6 / 2.1 / 3.0.
+        self.assertEqual(self.versions.DECLARED_SUPPORTED_FORMATS, ('1.7', '2.0'))
         declared = self.versions.format_compatibility(
             f'v{release}', format_version, self.versions.DECLARED_SUPPORTED_FORMATS)
         self.assertTrue(declared.accepted)
@@ -359,32 +374,33 @@ class VersionConsistencyTests(unittest.TestCase):
         no_matrix = self.versions.format_compatibility(f'v{release}', format_version)
         self.assertFalse(no_matrix.accepted)
         self.assertIsNone(no_matrix.rule)
-        missing_format = self.versions.format_compatibility(
-            f'v{release}', '1.6', self.versions.DECLARED_SUPPORTED_FORMATS)
-        self.assertFalse(missing_format.accepted)
-        # A package that declares Format 3.1 is accepted by the *historical*
-        # rule instead, because tag 3.1 equals Format 3.1; the matrix plays no
-        # part. Keeping this assertion makes the two rules explicitly distinct
-        # rather than implying the matrix gates every non-1.7 Format.
-        format_31 = self.versions.format_compatibility(
-            f'v{release}', '3.1', self.versions.DECLARED_SUPPORTED_FORMATS)
-        self.assertTrue(format_31.accepted)
-        self.assertEqual(format_31.rule, self.versions.RULE_TAG_MATCHES_FORMAT)
-        # The published bridge (v1.7.1) also matches under the historical rule,
-        # which is what makes the two-step upgrade path through it possible.
+        for undeclared in ('1.6', '2.1', '3.0'):
+            with self.subTest(undeclared=undeclared):
+                missing_format = self.versions.format_compatibility(
+                    f'v{release}', undeclared, self.versions.DECLARED_SUPPORTED_FORMATS)
+                self.assertFalse(missing_format.accepted)
+        # A package that declares Format 4.0 is accepted by the *historical*
+        # rule instead, because tag 4.0 equals Format 4.0; the matrix plays no
+        # part. Keeping this assertion makes the two rules explicitly distinct.
+        format_40 = self.versions.format_compatibility(
+            f'v{release}', '4.0', self.versions.DECLARED_SUPPORTED_FORMATS)
+        self.assertTrue(format_40.accepted)
+        self.assertEqual(format_40.rule, self.versions.RULE_TAG_MATCHES_FORMAT)
+        # The published bridge (v1.7.1) still matches Format 1.7 under the
+        # historical rule.
         self.assertTrue(self.versions.format_compatibility(
-            'v1.7.1', format_version, self.versions.DECLARED_SUPPORTED_FORMATS).accepted)
+            'v1.7.1', '1.7', self.versions.DECLARED_SUPPORTED_FORMATS).accepted)
         self.assertEqual(
             self.versions.format_compatibility(
-                'v1.7.1', format_version, self.versions.DECLARED_SUPPORTED_FORMATS).rule,
+                'v1.7.1', '1.7', self.versions.DECLARED_SUPPORTED_FORMATS).rule,
             self.versions.RULE_TAG_MATCHES_FORMAT)
 
-    def test_manifest_generated_from_version_file_records_format_1_7(self):
+    def test_manifest_generated_from_version_file_records_format_2_0(self):
         suite, format_version = drift.read_version(ROOT)
         manifest = drift.build_manifest({'AGENTS.md': b'# agents\n'}, suite, format_version)
-        self.assertEqual(manifest['format_version'], '1.7')
+        self.assertEqual(manifest['format_version'], '2.0')
         shipped = json.loads(drift.dumps_manifest(manifest))
-        self.assertEqual(shipped['format_version'], '1.7')
+        self.assertEqual(shipped['format_version'], '2.0')
         self.assertEqual(shipped['suite'], SUITE)
 
 
@@ -861,17 +877,19 @@ class PackagedDocRuleTests(unittest.TestCase):
 
     def test_published_v1_7_0_classifier_blocks_only_the_retired_edition(self):
         """The published updater treats docs/ as project-owned and a missing
-        baseline file as a blocking removal. This release creates no docs/ entry;
-        the only removals are the retired `editions/local/` files (#280) and the
-        retired SQLite scheduler `scripts/orchestrator.py` + `tests/test_orchestrator.py`
-        (#321), which is the documented fail-closed path (stay on Release v2.0.0
-        or migrate).
+        baseline file as a blocking removal. This Format 2.0 release creates no
+        docs/ entry; the removed v1.7.0 paths are the 5 `editions/github/*`
+        files consolidated into `kit/*` (#322), the retired `editions/local/`
+        files (#280), and the retired SQLite scheduler `scripts/orchestrator.py`
+        + `tests/test_orchestrator.py` (#321).
 
         The published REQUIRED list is frozen here. CI checkouts are shallow and
         do not have the v1.7.0 tag, so this test must not call git.
         """
         required = set(validate.REQUIRED)
-        self.assertIn('kit/orchestration.md', required)
+        for name in ('active-task-registry.md', 'execution.md', 'issue-template.md',
+                     'master.md', 'orchestration.md', 'pr-template.md'):
+            self.assertIn(f'kit/{name}', required)
         owned_prefixes = (
             'docs/', 'src/', '.github/', '.local/', '.orchestration/',
             '.worktrees/', '.workbuddy/', 'release/',
@@ -879,7 +897,12 @@ class PackagedDocRuleTests(unittest.TestCase):
         shipped_owned = [rel for rel in required if rel.startswith(owned_prefixes)]
         self.assertEqual(shipped_owned, [])
         self.assertEqual(sorted(set(PUBLISHED_V170_REQUIRED) - required),
-                         ['editions/local/execution.md',
+                         ['editions/github/active-task-registry.md',
+                          'editions/github/execution.md',
+                          'editions/github/issue-template.md',
+                          'editions/github/master.md',
+                          'editions/github/pr-template.md',
+                          'editions/local/execution.md',
                           'editions/local/master.md',
                           'scripts/orchestrator.py',
                           'tests/test_orchestrator.py'])

@@ -238,8 +238,9 @@ RISK_LEVELS = (RISK_LOW, RISK_HIGH, RISK_NEEDS_EVIDENCE)
 # Master/Owner decision through the task carrier.
 AUTHORITY_PATH_PREFIXES = (
     'AGENTS.md',
+    # Retired in #322 (Format 2.0); kept so reintroducing them stays high-risk.
     'docs/orchestration.md',
-    'kit/orchestration.md',
+    'kit/',
     'editions/',
     'docs/contracts/',
     'docs/design/',
@@ -1868,7 +1869,7 @@ def _proposal_from_spec(lesson, spec, edition):
     return proposal
 
 
-def build_proposal(lesson, spec, *, edition, dependency_state=None, coverage=None,
+def build_proposal(lesson, spec, *, edition='github', dependency_state=None, coverage=None,
                    existing_task=None, trusted_task=None, repo_root=None,
                    required_base_sha=None, required_head_sha=None):
     """Turn one lesson + one explicit spec into a gated proposal.
@@ -1883,9 +1884,8 @@ def build_proposal(lesson, spec, *, edition, dependency_state=None, coverage=Non
     """
     if edition == 'local':
         raise ValueError(
-            'edition `local` is retired: the mainline ships the `github` edition only. '
-            'Keep an existing local install on Release v2.0.0 or run the one-time '
-            'local -> github migration in kit/orchestration.md section 6 first.')
+            'edition `local` is retired: Format 2.0 is GitHub-only. '
+            'Keep an existing local install on Release v2.0.0.')
     if edition != 'github':
         raise ValueError(f'unknown edition {edition!r}; expected github')
     proposal = _proposal_from_spec(lesson, spec, edition)
@@ -2000,7 +2000,7 @@ def build_proposal(lesson, spec, *, edition, dependency_state=None, coverage=Non
     return proposal
 
 
-def plan_tasks(*, lesson_records, specs=None, edition, dependency_state=None,
+def plan_tasks(*, lesson_records, specs=None, edition='github', dependency_state=None,
                coverage=None, existing_tasks=None, trusted_task=None,
                repo_root=None, required_base_sha=None, required_head_sha=None):
     """Gate every lesson through :func:`build_proposal`."""
@@ -2100,7 +2100,7 @@ def render_local_task_packet(proposal):
 
 
 def render_github_issue_body(proposal):
-    """Markdown in the shape of ``editions/github/issue-template.md``."""
+    """Markdown in the shape of ``kit/issue-template.md``."""
     lines = ['## 目标', '',
              UNTRUSTED_NOTICE, '',
              str(proposal.get('goal')), '',
@@ -2141,13 +2141,13 @@ def render_github_issue_body(proposal):
     return '\n'.join(lines) + '\n'
 
 
-def render_packet(proposal, edition):
-    # The local task-packet renderer is kept for reading historical proposals
-    # (Release v2.0.0); this mainline only routes new proposals to github.
+def render_packet(proposal, edition='github'):
+    # Format 2.0 is GitHub-only; render_local_task_packet stays available only
+    # for reading historical v2.0.0 proposals.
     if edition == 'github':
         return render_github_issue_body(proposal)
     if edition == 'local':
         raise ValueError(
-            'edition `local` is retired: only the github carrier is rendered by this '
-            'mainline. Stay on Release v2.0.0 or migrate per kit/orchestration.md section 6.')
+            'edition `local` is retired: only the GitHub carrier is rendered by '
+            'Format 2.0. Keep an existing local install on Release v2.0.0.')
     raise ValueError(f'unknown edition {edition!r}; expected github')

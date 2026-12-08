@@ -53,6 +53,8 @@ L2_EXACT = frozenset({
     'VERSION.md',
     'docs/PROJECT.md',
     'docs/PLAN.md',
+    # Retired in #322 (Format 2.0): kept L2 so reintroducing the pointer can
+    # never downgrade to L0 `docs/*.md`.
     'docs/orchestration.md',
     # Retired in #321 (the SQLite scheduler is gone). The path stays L2 on
     # purpose: reintroducing a scheduler at its old location must still get the
@@ -68,6 +70,7 @@ L2_EXACT = frozenset({
 })
 L2_PREFIX = (
     'kit/',
+    # Retired in #322 (Format 2.0): kept L2 so reintroducing `editions/` stays L2.
     'editions/',
     'templates/',
     '.github/workflows/',

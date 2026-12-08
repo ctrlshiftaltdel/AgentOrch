@@ -238,7 +238,7 @@ def _rollback_failed(report: dict, problems: list[str]) -> None:
                                     'command': None, 'exit_code': None}]
 
 
-def run_update(project, *, mode: str, source, edition: str,
+def run_update(project, *, mode: str, source, edition: str = 'github',
                now: datetime | None = None, fault_injector=None,
                limits: package.PackageLimits | None = None,
                supported_formats: object = None,
@@ -248,10 +248,8 @@ def run_update(project, *, mode: str, source, edition: str,
         raise ValueError(f'mode must be PLAN or APPLY, got {mode!r}')
     if edition == 'local':
         raise ValueError(
-            'edition `local` is retired: the mainline and every next-generation install '
-            'package provide the `github` edition only. Keep the project on the verified '
-            'Release v2.0.0 (tag v2.0.0) and do not upgrade this kit, or run the one-time '
-            'approved local -> github migration in kit/orchestration.md section 6 first.')
+            'edition `local` is retired: Format 2.0 is GitHub-only. Keep the project '
+            'on the verified Release v2.0.0 (tag v2.0.0) and do not upgrade this kit.')
     if edition != 'github':
         raise ValueError(f'edition must be github, got {edition!r}')
     project = Path(project)
@@ -394,18 +392,19 @@ def run_update(project, *, mode: str, source, edition: str,
         report['classification'] = {'counts': classification.counts,
                                     'files': classification.files}
 
-        # The core contract move has its own fail-closed rule, on top of the
-        # frozen three-way classification: never install the new path while the
-        # old authority is still on disk, and never overwrite a local copy.
-        contract_issue = migrate.contract_conflict(
+        # Format 1.x -> Format 2.0 path migration has its own fail-closed rule,
+        # on top of the frozen three-way classification: never write the new
+        # kit/* files while legacy editions/github/* copies remain on disk, and
+        # explicitly report path moves and manual cleanup items.
+        migration_issue = migrate.migration_conflict(
             current_paths=current_files, target_paths=target_hashes,
             entries=classification.files)
 
-        if classification.blocked or contract_issue is not None:
+        if classification.blocked or migration_issue is not None:
             report['result'] = 'STOPPED_CONFLICT'
             decisions = []
-            if contract_issue is not None:
-                decision_id, question = contract_issue
+            if migration_issue is not None:
+                decision_id, question = migration_issue
                 decisions.append(_decision(decision_id, question,
                                            migrate.CONTRACT_OPTIONS[decision_id]))
             if classification.removals or classification.renames:

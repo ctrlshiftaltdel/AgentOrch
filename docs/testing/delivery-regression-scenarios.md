@@ -1,6 +1,6 @@
 # 交付回归场景（合成）
 
-本文件是 `scripts/run_delivery_scenarios.py` 的场景目录。它回答一个文档回答不了的问题：**套件会不会在它声称要拦的地方真的拦住**。字段与状态语义仍只由 [docs/orchestration.md](../orchestration.md) 4.1 与第 5 节定义，本文只列场景、注入的缺陷与预期拦截门，不复制契约。
+本文件是 `scripts/run_delivery_scenarios.py` 的场景目录。它回答一个文档回答不了的问题：**套件会不会在它声称要拦的地方真的拦住**。字段与状态语义仍只由 [docs/orchestration.md](../../kit/orchestration.md) 4.1 与第 5 节定义，本文只列场景、注入的缺陷与预期拦截门，不复制契约。
 
 本文件是**仓库内文档**，不随发行包发布（`build_release.py` 只允许 `docs/orchestration.md` 这一个 `docs/` 路径进入包内，其余 `docs/` 文件一律拒绝），因此在 `validate_kit.py` 中登记为 `REQUIRED_DOCS` 而不是 `REQUIRED`；缺失或缺章节同样会让校验失败。
 
@@ -12,7 +12,7 @@
 - 证明**自我完善闭环的治理门**在真实管线（`scripts/self_improvement/`）上生效：有合成来源证据的经验要经过验证、重新分类与泛化才能形成任务；来源不可达 / 无权限、提示词注入、重复、冲突、未验证缺陷与硬风险都会在计划或登记之前停下。规则见 [self-improvement-loop.md](../self-improvement/self-improvement-loop.md) 与 [sources-and-trust.md](../self-improvement/sources-and-trust.md)；本文件只列场景。
 - 证明**安全更新引擎**（`scripts/update_agentorch/`）在旧版升级、双边冲突、坏清单、路径穿越、未知文件、上游删除、旧版无基线、未提交改动、半更新与回滚失败时要么安全应用、要么零写入停止，并留下可定位报告。语义见 [update-safety.md](../self-improvement/update-safety.md)；本文件只列场景。
 - 证明**交付指标报告**不把空输入算成 0、不把缺事件算成零时长、不给每行丢掉样本量 / 窗口 / 缺失率，也不凭空发明“耦合度 / 内聚度”分数。口径只在 [templates/metrics.md](../../templates/metrics.md)；本文件只验证报告行为。
-- 证明 **Phase D 角色选择链路**（S5）把 S1 scope / Markdown 记录、S2 发现与角色匹配、S3 可选模型数据、S4 本机反馈真正串起来时仍然：C1–C4 未通过就停、缺角色 / Reviewer 就停、外部数据过期或不可用不冒充最新、scope 不隔离或写入失败如实报告、任何选择都不会被读成“已派发”。规则见 [agent-role-discovery-and-model-selection.md](../design/agent-role-discovery-and-model-selection.md) §10–§13 与 [docs/orchestration.md](../orchestration.md) 第一部分的角色选择入口；本文件只列场景。
+- 证明 **Phase D 角色选择链路**（S5）把 S1 scope / Markdown 记录、S2 发现与角色匹配、S3 可选模型数据、S4 本机反馈真正串起来时仍然：C1–C4 未通过就停、缺角色 / Reviewer 就停、外部数据过期或不可用不冒充最新、scope 不隔离或写入失败如实报告、任何选择都不会被读成“已派发”。规则见 [agent-role-discovery-and-model-selection.md](../design/agent-role-discovery-and-model-selection.md) §10–§13 与 [docs/orchestration.md](../../kit/orchestration.md) 第一部分的角色选择入口；本文件只列场景。
 - 给“该失败的地方失败了”留下可复现的证据：每条场景都输出实际断言值与拦截文本。
 - 供套件重大变更时回归：改核心契约、`validate_kit.py`、模板、锁/状态机或发行流程后，必须重跑。
 
@@ -73,8 +73,8 @@
 | C16 | C | 负向 | 四个非成功派发终局经由一个泛化错误码记录 | 失败 / 取消 / 超时 / 未知折叠成一种，未知被改写成失败 | 终局契约：折叠被点名，未知不得变成功，修正后每个终局各有稳定码 | 终局检查命中、修正前后码集合；沙箱删除 |
 | C17 | C | 负向 | 执行隔离 / 取消的能力记录：无证据、仅“启动成功”、通配范围、探针测别的能力 | `PASS` 缺少证据或范围 | 能力声明门：四类越级全部被拒；诚实的 `UNKNOWN` 不被升级 | 每条记录的能力检查结果；沙箱删除 |
 | C18 | C | 正向 | 同一棵含违规的项目树，但**没有** Architecture Contract | 无（控制组）：不得从代码推断规则 | 契约可选性：`OFF` / 只读诊断、退出 0、无 `ERROR` / `WARNING`、不声明不变量与覆盖；随后声明契约即阻断 | 报告的 mode / status / counts、只读盘点计数，以及声明前后的对比；沙箱删除 |
-| D1 | D | 正向 | `edition: github` 沙箱仓库、声明 `db:test/main:exclusive` 的合法任务包与干净载体 Issue | 无（控制组） | edition + 资源声明 + GitHub 载体：`batch_delivery` 接受 `github`、资源声明 0 命中、`check_scope` 合规、`ORCH-TASK-REGISTRY` 派发并在 `VERIFIED` 后释放锁 | edition 值、资源校验结论、范围/风险结果、登记块前后状态；沙箱删除 |
-| D2 | D | 负向 | 五个项目根：缺文件、缺键、非法值、重复键、已退场 `local`，另加运行中途切换 | 每个根的 edition 均不可用或已退场 | edition：`batch_delivery` 逐例 fail-closed 并指向 `docs/PROJECT.md`，已退场 `local` 给出 `v2.0.0` 指引且零写入 | 六条拒绝消息；沙箱删除 |
+| D1 | D | 正向 | Format 2.0 沙箱仓库（无 `edition` 键）、声明 `db:test/main:exclusive` 的合法任务包与干净载体 Issue | 无（控制组） | 项目配置 + 资源声明 + GitHub 载体：`batch_delivery` 接受无 `edition` 键配置、资源声明 0 命中、`check_scope` 合规、`ORCH-TASK-REGISTRY` 派发并在 `VERIFIED` 后释放锁 | 载体值、资源校验结论、范围/风险结果、登记块前后状态；沙箱删除 |
+| D2 | D | 负向 | 缺 `docs/PROJECT.md`、不可解析验证命令、残留 `editions/`、残留 `docs/orchestration.md` 与未更新旧路径链接 | 配置不可用或残留 Format 1.x 旧路径 | 失败关闭：`batch_delivery` 拒绝缺文件与坏验证行；`validate_kit` 拒绝残留 `editions/`、`docs/orchestration.md` 与旧路径链接 | 五条拒绝消息；沙箱删除 |
 | D3 | D | 负向 | 批次内重叠路径、触及 `src/d3.py` 的活动 Issue 登记块与开放 PR、含重复登记块的歧义 Issue、非法/重复资源声明 | 试图抢占已锁定路径或使用歧义登记块 / 非法资源语法 | 载体锁 + 资源校验：`validate_plan` 拒批内重叠、`_open_pr_conflicts` 报开放 PR / 活动登记块 / 重复登记块冲突、`validate_kit` 拒非法与重复资源声明 | 计划拒绝消息、三类冲突项、资源校验命中；沙箱删除 |
 | D4 | D | 负向 | `github` 沙箱仓库中绑定 `head_1` 的审查裁决与 Master attestation，随后新增提交 `head_2` | 旧审查裁决与 attestation 被复用到 `head_2`，以及 PR 指向错误 base 分支 | G3/G4：`_prove_review_current`、`_verdict_problem` 与 `_load_attestation` 全部拒绝过期 SHA；`_pr_from_item` 拒绝错误 base | 审查新鲜度、裁决绑定、attestation 与 PR base 的拒绝消息；沙箱删除 |
 | D5 | D | 负向 | 走完三轮审查—修复的 GitHub Issue `ORCH-TASK-REGISTRY`，以及非生命周期 `BLOCKED` 的批次任务 | 请求第四轮审查—修复，且 `--retry` 指向硬 `BLOCKED` 任务 | 状态机 + 重试门：第四轮使 `ORCH-TASK-REGISTRY` 转 `BLOCKED` 并在 `blocked_reason` 写明上限；`batch_delivery._apply_retry` 拒绝重试硬 `BLOCKED` 任务 | 登记块状态、重试计数、`blocked_reason`、`_apply_retry` 拒绝消息；沙箱删除 |
@@ -201,4 +201,4 @@ python scripts/run_delivery_scenarios.py --list
 - 新增或修改核心契约、校验器、模板、锁/状态机、发行流程时：先在本文件补场景行，再在对应组的 `scripts/delivery_scenarios/group_<x>.py` 实现，并在 `scripts/run_delivery_scenarios.py` 的注册表登记，最后跑 `python scripts/run_delivery_scenarios.py --json` 与 `python scripts/validate_kit.py`。
 - 场景表与运行器必须同步：`tests/test_run_delivery_scenarios.py` 会检查每个场景 ID 都出现在本文件的矩阵里。
 - 发现契约本身有问题时，另开 Issue 并先取得授权，**不要**通过放宽场景或删断言把它变成绿色。
-- 本文件与 [docs/orchestration.md](../orchestration.md) 的 I 段配套：验收程序说“什么时候必须跑”，本文件说“跑什么、期望什么”。
+- 本文件与 [docs/orchestration.md](../../kit/orchestration.md) 的 I 段配套：验收程序说“什么时候必须跑”，本文件说“跑什么、期望什么”。

@@ -6,7 +6,7 @@
 
 ## 1. 为什么需要能力登记
 
-C1–C4（[docs/orchestration.md](orchestration.md) 第 5 节）回答的是“能不能真实 spawn / 隔离 / wait-collect / 区分终局”。但调度还会被更细的边界卡住：
+C1–C4（[docs/orchestration.md](../kit/orchestration.md) 第 5 节）回答的是“能不能真实 spawn / 隔离 / wait-collect / 区分终局”。但调度还会被更细的边界卡住：
 
 - spawn 返回的句柄能不能再次定位？失败的 spawn 与排队的 spawn 能不能区分？
 - 两个实例是否共享工作目录、环境变量、凭据？
@@ -193,7 +193,7 @@ git rev-parse 953c194:templates/metrics.md          # dee47b6b717270b2d112ffa3bf
 
 ### 7.3 现行 G1–G6 在 GitHub 载体上的证据映射（AC-1）
 
-门禁定义只以 [docs/orchestration.md](orchestration.md) §4 与 4.1 为准，本节只记录「在 GitHub 载体上这些证据实际长什么样、本次能算到什么程度」。
+门禁定义只以 [docs/orchestration.md](../kit/orchestration.md) §4 与 4.1 为准，本节只记录「在 GitHub 载体上这些证据实际长什么样、本次能算到什么程度」。
 
 | 门 | 契约要求（引用） | GitHub 载体上的实际证据 | 本快照可计算性 |
 | --- | --- | --- | --- |

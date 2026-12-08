@@ -5,7 +5,7 @@
 - 适用仓库：AgentOrch；首批经验来源为 TalkDND、AgentMgr
 - 上位设计目标：[PLAN.md](PLAN.md)
 - 阶段计划：[implementation-plan.md](implementation-plan.md)
-- 核心协作契约：[AGENTS.md](../AGENTS.md) 与 [docs/orchestration.md](orchestration.md)
+- 核心协作契约：[AGENTS.md](../AGENTS.md) 与 [docs/orchestration.md](../kit/orchestration.md)
 
 ## 1. 目标与范围
 

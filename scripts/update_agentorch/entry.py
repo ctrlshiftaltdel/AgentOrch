@@ -154,7 +154,10 @@ def inspect_environment(project):
 # --------------------------------------------------------------------------- #
 
 ENTRY_RETIREMENT_MESSAGE = (
-    'edition `local` is retired: the mainline and every next-generation install package provide the `github` edition only, and this update entry no longer prepares a local task packet or next steps. Nothing was written. To keep an existing local install running, stay on the verified Release v2.0.0 (tag v2.0.0) and do not upgrade this kit. To move forward, either stay on v2.0.0 or run the one-time approved local -> github migration in kit/orchestration.md section 6, then set "- `edition`: github" in docs/PROJECT.md. To roll back after upgrading, reinstall the v2.0.0 release package.'
+    'edition `local` is retired: Format 2.0 is GitHub-only and this update entry no '
+    'longer prepares a local task packet. Nothing was written. To keep an existing '
+    'local install running, stay on the verified Release v2.0.0 (tag v2.0.0) and do '
+    'not upgrade this kit.'
 )
 
 
@@ -203,7 +206,7 @@ def _task_packet(environment, report, applied, kept, branch):
     target = (report.get('target') or {}).get('version')
     installed = environment.get('format_version') or '(unknown)'
     return {
-        'task id': '(assigned by scripts/orchestrator.py at dispatch)',
+        'task id': '(assigned by the GitHub Issue carrier at dispatch)',
         'title': f'Apply the verified AgentOrch update {installed} -> {target}',
         'goal / user-visible result': (
             'The project runs the verified upstream AgentOrch files from the official '
@@ -407,7 +410,7 @@ _PUBLIC_STATUSES = frozenset({'PLANNED', 'APPLIED', 'NEW_PROJECT_MODE', 'BLOCKED
                               'STOPPED_CONFLICT', 'STOPPED_UNSAFE_SOURCE',
                               'STOPPED_SCENARIO', 'ROLLED_BACK'})
 _PUBLIC_FILE_NAMES = frozenset({'LICENSE.md', 'VERSION.md', 'README.md', 'MANIFEST.json',
-                                '.gitignore', 'docs/orchestration.md', 'kit/orchestration.md'})
+                                '.gitignore', 'kit/orchestration.md', 'kit/master.md'})
 
 
 def _public_enum(value, choices, fallback='UNKNOWN'):

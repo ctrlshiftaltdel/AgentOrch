@@ -83,8 +83,9 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(normalize(data)).hexdigest()
 
 
-def category(path: str) -> str:
-    if path.startswith('editions/'):
+def category(path: str, format_version: str = '1.5') -> str:
+    if isinstance(format_version, str) and format_version.startswith('1.') \
+            and path.startswith('editions/'):
         return 'edition'
     if path.startswith('templates/'):
         return 'template'
@@ -102,7 +103,7 @@ def build_manifest(files: dict[str, bytes], *, suite: str = SUITE,
         data = normalize(files[path])
         entries.append({
             'path': path,
-            'category': category(path),
+            'category': category(path, format_version),
             'sha256': hashlib.sha256(data).hexdigest(),
             'size': len(data),
         })

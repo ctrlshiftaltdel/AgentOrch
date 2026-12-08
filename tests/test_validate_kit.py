@@ -11,11 +11,13 @@ from unittest import mock
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'validate_kit.py'
 spec = importlib.util.spec_from_file_location('validate_kit', SCRIPT)
 validate = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = validate
 spec.loader.exec_module(validate)
 
 DRIFT_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'check_drift.py'
 drift_spec = importlib.util.spec_from_file_location('check_drift_for_validate_kit_tests', DRIFT_SCRIPT)
 drift = importlib.util.module_from_spec(drift_spec)
+sys.modules[drift_spec.name] = drift
 drift_spec.loader.exec_module(drift)
 
 ROOT = SCRIPT.parents[1]
@@ -867,11 +869,11 @@ class TreeModeTests(unittest.TestCase):
     errors in every mode, and `check_drift.py` keeps reporting the byte drift.
     """
 
-    PROJECT_DOC = '# docs/PROJECT.md\n\n- `edition`：`github`\n'
+    PROJECT_DOC = '# docs/PROJECT.md\n'
     PLAN_DOC = '# PLAN\n\n## 设计目标\n\nx\n'
     UPGRADE_DOC = '# upgrade\n\n## 升级\n\nx\n'
     SUITE = 'Agent-Orchestration Starter Kit'
-    FORMAT = '1.6'
+    FORMAT = '2.0'
 
     # --- fixture builders ---------------------------------------------------
     def downstream_docs(self, root):
@@ -949,39 +951,66 @@ class TreeModeTests(unittest.TestCase):
             errors = validate.required_doc_errors(root)
             self.assertIn('missing required document: docs/PROJECT.md', errors)
 
-    def test_retired_local_edition_directory_is_rejected(self):
-        """The `editions/local` guard must fail closed on a real tree (F6).
-
-        The clean kit tree passes; adding the retired directory (empty, then with
-        a file inside) must fail with the guard message, so a release can never
-        silently carry a second, unsupported carrier.
+    def test_legacy_editions_directory_and_pointer_are_rejected(self):
+        """Format 2.0 fail-closed guards for residual `editions/`, `docs/orchestration.md`
+        and unupdated legacy path links.
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = self.kit_tree(Path(tmp), docs='downstream')
             self.emit_manifest(root)
             errors, _ = validate.validate_kit(root)
-            self.assertEqual([e for e in errors if 'editions/local' in e], [],
-                             'the clean tree tripped the retirement guard')
-            (root / 'editions' / 'local').mkdir()
-            errors, _ = validate.validate_kit(root)
-            self.assertTrue(any('retired edition directory must be removed: editions/local' in e
-                                for e in errors), errors)
-            (root / 'editions' / 'local' / 'master.md').write_text('# local\n', encoding='utf-8')
-            errors, _ = validate.validate_kit(root)
-        self.assertTrue(any('retired edition directory must be removed: editions/local' in e
-                            for e in errors), errors)
+            self.assertEqual(errors, [],
+                             'the clean Format 2.0 kit tree tripped a validation guard')
 
-    def test_shipped_github_edition_file_set_is_exact(self):
-        """A missing or unexpected file under `editions/github` is an error."""
+            # Residual editions/ directory (empty, local, or github) must fail closed.
+            (root / 'editions').mkdir()
+            errors, _ = validate.validate_kit(root)
+            self.assertTrue(any('legacy editions/ directory must be removed' in e
+                                for e in errors), errors)
+            (root / 'editions' / 'github').mkdir()
+            (root / 'editions' / 'github' / 'master.md').write_text('# legacy\n', encoding='utf-8')
+            errors, _ = validate.validate_kit(root)
+            self.assertTrue(any('legacy editions/ directory must be removed' in e
+                                for e in errors), errors)
+            shutil.rmtree(root / 'editions')
+
+            # Residual docs/orchestration.md pointer must fail closed.
+            pointer = root / 'docs' / 'orchestration.md'
+            pointer.write_text('# stale pointer\n', encoding='utf-8')
+            errors, _ = validate.validate_kit(root)
+            self.assertTrue(any('legacy pointer docs/orchestration.md must be removed' in e
+                                for e in errors), errors)
+            pointer.unlink()
+
+            # Unupdated relative links pointing to editions/ or docs/orchestration.md
+            # must fail closed with an explicit legacy-path diagnostic.
+            note = root / 'docs' / 'notes.md'
+            note.write_text(
+                'See [master](../editions/github/master.md) and [core](orchestration.md).\n',
+                encoding='utf-8')
+            errors, _ = validate.validate_kit(root)
+            self.assertTrue(any('docs/notes.md: unupdated legacy path link: ../editions/github/master.md' in e
+                                for e in errors), errors)
+            self.assertTrue(any('docs/notes.md: unupdated legacy path link: orchestration.md' in e
+                                for e in errors), errors)
+
+    def test_shipped_kit_workflow_file_set_is_exact(self):
+        """A missing or unexpected file under `kit/` is an error."""
         with tempfile.TemporaryDirectory() as tmp:
             root = self.kit_tree(Path(tmp), docs='downstream')
             self.emit_manifest(root)
             self.assertEqual(validate.validate_kit(root)[0], [],
                              'the pristine kit tree must validate cleanly')
-            (root / 'editions' / 'github' / 'stray.md').write_text('# stray\n', encoding='utf-8')
+            stray = root / 'kit' / 'stray.md'
+            stray.write_text('# stray\n', encoding='utf-8')
             errors, _ = validate.validate_kit(root)
-        self.assertTrue(any('editions/github contains unexpected file: stray.md' in e
-                            for e in errors), errors)
+            self.assertTrue(any('kit/ contains unexpected file: stray.md' in e
+                                for e in errors), errors)
+            stray.unlink()
+            (root / 'kit' / 'master.md').unlink()
+            errors, _ = validate.validate_kit(root)
+            self.assertTrue(any('kit/ is missing file: master.md' in e
+                                for e in errors), errors)
 
     def test_only_the_contract_ships_from_docs(self):
         shipped = [rel for rel in validate.REQUIRED if 'docs' in Path(rel).parts]
@@ -1154,9 +1183,9 @@ class TreeModeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = self.kit_tree(Path(tmp))
             self.emit_manifest(root)
-            (root / 'editions' / 'github' / 'master.md').unlink()
+            (root / 'kit' / 'master.md').unlink()
             errors = validate.check_release_manifest(root)
-        self.assertTrue(any('missing on disk' in e and 'editions/github/master.md' in e
+        self.assertTrue(any('missing on disk' in e and 'kit/master.md' in e
                             for e in errors), errors)
 
 
@@ -1549,22 +1578,28 @@ class LegacyPathTests(unittest.TestCase):
             errors = validate.legacy_path_errors(root)
         self.assertTrue(any('legacy path old/thing.md still exists' in e for e in errors), errors)
 
-    def test_deferral_authorisation_table_is_exactly_one_pair(self):
-        """No other path pair or task number may be silently authorised."""
-        self.assertEqual(
-            dict(validate.DEFERRAL_AUTHORISATIONS),
-            {('kit/orchestration.md', 'docs/orchestration.md'):
-                {'task': '238', 'marker': '`DEFERRED`: #238 BRIDGE-1.7.1'}})
-        self.assertEqual(
-            validate._deferral_state(self.DEFERRED, 'kit/orchestration.md',
-                                     'docs/orchestration.md'), ('valid', ''))
+    SYNTHETIC_DEFERRAL = {
+        ('kit/orchestration.md', 'docs/orchestration.md'):
+            {'task': '238', 'marker': '`DEFERRED`: #238 BRIDGE-1.7.1'},
+    }
+
+    def test_deferral_authorisation_table_is_empty_in_format_2(self):
+        """Format 2.0 carries no active bridge deferral; any deferral marker fails closed."""
+        self.assertEqual(dict(validate.DEFERRAL_AUTHORISATIONS), {})
+        state, _ = validate._deferral_state(
+            self.DEFERRED, 'kit/orchestration.md', 'docs/orchestration.md')
+        self.assertEqual(state, 'malformed')
+        with mock.patch.object(validate, 'DEFERRAL_AUTHORISATIONS', self.SYNTHETIC_DEFERRAL):
+            self.assertEqual(
+                validate._deferral_state(self.DEFERRED, 'kit/orchestration.md',
+                                         'docs/orchestration.md'), ('valid', ''))
 
     def test_deferred_row_is_limited_to_the_deferred_migration_state(self):
         """A valid deferral suspends exactly the migrated-state checks.
 
         The old path may still exist, may still be a release path, and may be
         referenced outside the allowed-file list until the migration executes.
-        Deferral is bound to this exact path pair and to #238.
+        Deferral is bound to the exact authorised path pair and task.
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = self.tree(tmp, {
@@ -1573,7 +1608,8 @@ class LegacyPathTests(unittest.TestCase):
                 'docs/history.md': '# history\n',
                 'docs/elsewhere.md': f'# elsewhere\n\nread `{self.AUTH_OLD}` first.\n',
             }, note=self.DEFERRED, old=self.AUTH_OLD, new=self.AUTH_NEW)
-            with mock.patch.object(validate, 'REQUIRED',
+            with mock.patch.object(validate, 'DEFERRAL_AUTHORISATIONS', self.SYNTHETIC_DEFERRAL), \
+                 mock.patch.object(validate, 'REQUIRED',
                                    list(validate.REQUIRED) + [self.AUTH_OLD]):
                 errors = validate.legacy_path_errors(root)
         self.assertEqual(errors, [])
@@ -1583,7 +1619,8 @@ class LegacyPathTests(unittest.TestCase):
             root = self.tree(tmp, {'docs/history.md': '# history\n'},
                              note=self.DEFERRED,
                              old=self.AUTH_OLD, new=self.AUTH_NEW)
-            errors = validate.legacy_path_errors(root)
+            with mock.patch.object(validate, 'DEFERRAL_AUTHORISATIONS', self.SYNTHETIC_DEFERRAL):
+                errors = validate.legacy_path_errors(root)
         self.assertTrue(any('successor docs/orchestration.md does not exist' in e
                             for e in errors), errors)
 
@@ -1592,7 +1629,8 @@ class LegacyPathTests(unittest.TestCase):
             root = self.tree(tmp, {self.AUTH_OLD: '# current authority\n'},
                              allowed='`docs/never-written.md`', note=self.DEFERRED,
                              old=self.AUTH_OLD, new=self.AUTH_NEW)
-            errors = validate.legacy_path_errors(root)
+            with mock.patch.object(validate, 'DEFERRAL_AUTHORISATIONS', self.SYNTHETIC_DEFERRAL):
+                errors = validate.legacy_path_errors(root)
         self.assertTrue(any('allowed file docs/never-written.md does not exist' in e
                             for e in errors), errors)
 
@@ -1600,7 +1638,8 @@ class LegacyPathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = self.tree(tmp, {self.AUTH_NEW: '# thing\n', 'docs/history.md': '# history\n'},
                              note=self.DEFERRED, old=self.AUTH_OLD, new=self.AUTH_NEW)
-            errors = validate.legacy_path_errors(root)
+            with mock.patch.object(validate, 'DEFERRAL_AUTHORISATIONS', self.SYNTHETIC_DEFERRAL):
+                errors = validate.legacy_path_errors(root)
         self.assertTrue(any('marked deferred but no longer exists' in e for e in errors), errors)
 
     def _deferral_error(self, note, *, allowed='`docs/history.md`'):
@@ -1610,7 +1649,8 @@ class LegacyPathTests(unittest.TestCase):
                                    'docs/history.md': '# history\n'},
                              allowed=allowed, note=note,
                              old=self.AUTH_OLD, new=self.AUTH_NEW)
-            return validate.legacy_path_errors(root)
+            with mock.patch.object(validate, 'DEFERRAL_AUTHORISATIONS', self.SYNTHETIC_DEFERRAL):
+                return validate.legacy_path_errors(root)
 
     def test_deferred_row_requires_the_exact_authorised_marker(self):
         errors = self._deferral_error('`DEFERRED`: keep it for now')
@@ -1953,7 +1993,9 @@ class LegacyPathSafetyTests(unittest.TestCase):
     def test_exact_deferral_still_passes_without_dir_fd(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self.tree(tmp, self.base_files(), self.control_row())
-            with mock.patch.object(validate, '_DIR_FD_SAFE', False):
+            with mock.patch.object(validate, 'DEFERRAL_AUTHORISATIONS',
+                                   LegacyPathTests.SYNTHETIC_DEFERRAL), \
+                 mock.patch.object(validate, '_DIR_FD_SAFE', False):
                 errors = validate.legacy_path_errors(root)
         self.assertEqual(errors, [])
 
@@ -2578,7 +2620,7 @@ class InitPlanTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         (self.root / 'docs').mkdir()
-        self.declare('- `edition`: `github`\n')
+        self.declare('# Project\n')
 
     def declare(self, text):
         (self.root / 'docs' / 'PROJECT.md').write_text(text, encoding='utf-8')
@@ -2637,12 +2679,11 @@ class InitPlanTests(unittest.TestCase):
 
     def test_creates_docs_directory_when_absent(self):
         shutil.rmtree(self.root / 'docs')
-        (self.root / 'docs').mkdir()
-        self.declare('- `edition`: github\n')
         self.write_template(b'# template\n')
         rc, out, err = self.run_init()
         self.assertEqual(rc, 0, out + err)
         self.assertEqual((self.root / 'docs' / 'PLAN.md').read_bytes(), b'# template\n')
+        self.assertFalse((self.root / '.orchestration').exists())
 
     def test_default_root_is_the_kit_root_of_the_script(self):
         self.write_template(b'# template\n')
@@ -2717,40 +2758,24 @@ class InitPlanTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn('template missing', proc.stdout)
 
-    def test_requires_an_explicit_github_edition(self):
+    def test_init_plan_does_not_require_edition_key_in_format_2(self):
+        """Format 2.0 removes the `edition` key; --init-plan works with or without docs/PROJECT.md."""
         self.write_template(b'# template\n')
-        project = self.root / 'docs' / 'PROJECT.md'
-        cases = (
-            ('- `edition`: `local`', 'is {!r}'.format('local')),
-            ('- `edition`: `cloud`', "unsupported value '`cloud`'"),
-            ('- `edition`: ``', 'is empty'),
-            ('- `edition`: github\n- `edition`: github\n', 'declared 2 times'),
-            ('# no edition', 'missing required key `edition`'),
-            (None, 'file not found'),
-        )
-        for contents, diagnostic in cases:
+        for contents in ('# Format 2.0 project (no edition key)\n', None):
             with self.subTest(contents=contents):
+                plan = self.root / 'docs' / 'PLAN.md'
+                if plan.exists():
+                    plan.unlink()
+                project = self.root / 'docs' / 'PROJECT.md'
                 if contents is None:
-                    project.unlink()
+                    if project.exists():
+                        project.unlink()
                 else:
                     project.write_text(contents, encoding='utf-8')
-                before = self.snapshot()
                 rc, out, err = self.run_init()
-                self.assertEqual(rc, 1, out + err)
-                self.assertIn('docs/PROJECT.md', err)
-                self.assertIn(diagnostic, err)
-                self.assertEqual(self.snapshot(), before)
-                self.assertNotIn('Created docs/PLAN.md', out)
-
-    def test_retired_local_edition_points_at_release_v2_and_migration(self):
-        self.write_template(b'# template\n')
-        self.declare('- `edition`: `local`\n')
-        rc, out, err = self.run_init()
-        self.assertEqual(rc, 1, out + err)
-        for needle in ('not supported', 'v2.0.0', 'kit/orchestration.md section 6',
-                       'Nothing was written'):
-            self.assertIn(needle, err)
-        self.assertFalse((self.root / 'docs' / 'PLAN.md').exists())
+                self.assertEqual(rc, 0, out + err)
+                self.assertEqual(plan.read_bytes(), b'# template\n')
+                self.assertFalse((self.root / '.orchestration').exists())
 
     def test_rejects_non_file_plan_and_template_paths(self):
         (self.root / 'templates').mkdir()

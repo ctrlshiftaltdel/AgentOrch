@@ -68,7 +68,12 @@ SUPPORTED_MANIFEST_SCHEMAS = (1,)
 
 # Categories a manifest entry may carry. `project-extension` and `unknown` are
 # diagnosis-only: they describe local files the manifest never lists.
-UPSTREAM_CATEGORIES = ('core', 'edition', 'template', 'project-profile')
+# Format 2.0 eliminates `editions/` and the `edition` category; all 6 workflow
+# files under `kit/` are classified as `core`. Legacy Format 1.x manifests that
+# still carry `editions/*` with category `edition` remain readable for baseline
+# diagnosis and v3.x -> v4.0.0 upgrades.
+UPSTREAM_CATEGORIES = ('core', 'template', 'project-profile')
+LEGACY_V1_CATEGORIES = ('edition',)
 LOCAL_CATEGORIES = ('project-profile', 'project-extension', 'unknown')
 CATEGORIES = UPSTREAM_CATEGORIES + ('project-extension', 'unknown')
 
@@ -78,8 +83,9 @@ CATEGORIES = UPSTREAM_CATEGORIES + ('project-extension', 'unknown')
 PROJECT_PROFILE_PATHS = ('ORCHESTRATION-PROJECT.md', 'docs/PROJECT.md', 'PLAN.md',
                          'docs/PLAN.md', 'DESIGN.md', 'docs/DESIGN.md')
 # Directories whose contents the manifest owns. A file that appears here without
-# a manifest entry is `unknown` (drift), not a project extension.
-UPSTREAM_NAMESPACES = ('editions/', 'templates/', 'scripts/', 'prompts/', 'tests/')
+# a manifest entry is `unknown` (drift), not a project extension. `editions/` is
+# kept here so leftover pre-Format-2.0 files are reported as unknown drift.
+UPSTREAM_NAMESPACES = ('kit/', 'templates/', 'scripts/', 'prompts/', 'tests/', 'editions/')
 # Never walked: VCS metadata, machine-local state, caches and build output.
 SKIP_DIRS = frozenset({
     '.git', '.orchestration', '.local', '.worktrees', '.workbuddy',
@@ -153,13 +159,23 @@ def read_normalized(path):
 
 def classify_upstream(path):
     """Category of a file that belongs to the kit (listed in validate_kit.REQUIRED)."""
-    if path.startswith('editions/'):
-        return 'edition'
     if path.startswith('templates/'):
         return 'template'
     if path in PROJECT_PROFILE_PATHS:
         return 'project-profile'
     return 'core'
+
+
+def _expected_manifest_category(path, format_version):
+    """Expected category for *path* in a manifest of *format_version*.
+
+    Format 2.0+ uses `classify_upstream` exclusively (no `edition` category).
+    Legacy Format 1.x manifests still carry `editions/*` as `edition`.
+    """
+    if isinstance(format_version, str) and format_version.startswith('1.') \
+            and path.startswith('editions/'):
+        return 'edition'
+    return classify_upstream(path)
 
 
 def classify_local(path):
@@ -218,7 +234,7 @@ def build_manifest(files, suite, format_version):
         data = normalize_line_endings(files[path])
         entries.append({
             'path': path,
-            'category': classify_upstream(path),
+            'category': _expected_manifest_category(path, format_version),
             'sha256': sha256_bytes(data),
             'size': len(data),
         })
@@ -298,11 +314,15 @@ def manifest_structure_errors(manifest):
         previous = path
         seen.add(path)
         category = entry.get('category')
-        if category not in CATEGORIES:
+        fmt = manifest.get('format_version')
+        expected_cat = _expected_manifest_category(path, fmt)
+        allowed_cats = (CATEGORIES + LEGACY_V1_CATEGORIES
+                        if isinstance(fmt, str) and fmt.startswith('1.') else CATEGORIES)
+        if category not in allowed_cats:
             errors.append(f'{label} has an unknown category: {category!r}')
-        elif category != classify_upstream(path):
+        elif category != expected_cat:
             errors.append(f'{label} category {category!r} does not match the '
-                          f'single classification rule for {path} ({classify_upstream(path)!r})')
+                          f'single classification rule for {path} ({expected_cat!r})')
         digest = entry.get('sha256')
         if not isinstance(digest, str) or not SHA256_RE.match(digest):
             errors.append(f'{label} sha256 must be 64 lowercase hex characters')

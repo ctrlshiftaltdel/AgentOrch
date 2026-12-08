@@ -100,7 +100,7 @@ Applies when the task touches shared mutable state, a lock file, a backup / roll
 - **Evidence matrix:**
   | ac_id | method | expected | actual | status | environment | commit_sha | evidence_ref | notes |
   |------|--------|----------|--------|--------|-------------|------------|--------------|-------|
-  | AC-1 | `uv run python -m unittest tests.test_export.DryRunTests` | 4 tests pass; temporary directory stays empty | 4 tests passed; `du` on temp dir shows 0 bytes | PASS | Linux, Python 3.12, github edition, branch task/1001-dry-run | 1111111111111111111111111111111111111111 | Issue comment: evidence log 12 | (none) |
+  | AC-1 | `uv run python -m unittest tests.test_export.DryRunTests` | 4 tests pass; temporary directory stays empty | 4 tests passed; `du` on temp dir shows 0 bytes | PASS | Linux, Python 3.12, GitHub, branch task/1001-dry-run | 1111111111111111111111111111111111111111 | Issue comment: evidence log 12 | (none) |
   | AC-2 | `uv run python -m unittest tests.test_export` | pre-existing export tests still pass | 12 tests passed | PASS | same as above | 1111111111111111111111111111111111111111 | Issue comment: evidence log 12 | (none) |
 - **Risks / human decisions:** none identified; flag defaults to off.
 - **Delivery evidence:** changed paths, Diff, head SHA, command output / exit codes.
@@ -138,7 +138,7 @@ Applies when the task touches shared mutable state, a lock file, a backup / roll
 - **Evidence matrix:**
   | ac_id | method | expected | actual | status | environment | commit_sha | evidence_ref | notes |
   |------|--------|----------|--------|--------|-------------|------------|--------------|-------|
-  | AC-1 | `uv run python -m unittest tests.saves.test_loader.LoadTests` | 6 tests pass; round-trip diff empty | 6 tests passed; round-trip diff empty | PASS | Linux, Python 3.12, github edition, branch task/1002-loader-versions | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | PR comment 1 | (none) |
+  | AC-1 | `uv run python -m unittest tests.saves.test_loader.LoadTests` | 6 tests pass; round-trip diff empty | 6 tests passed; round-trip diff empty | PASS | Linux, Python 3.12, GitHub, branch task/1002-loader-versions | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | PR comment 1 | (none) |
   | AC-2 | `uv run python -m unittest tests.saves.test_loader.UnknownVersionTests` | typed error raised; source file unchanged | 3 negative tests passed; mtime and bytes unchanged | PASS | same as above | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | PR comment 1 | also covers the truncated payload |
   | AC-3 | `uv run python -m unittest tests.saves.test_migration.V2ToV3Tests` | version 2 fixture migrates with defaults filled | not executed: version 2 fixture not written yet | NOT_RUN | same as above | bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | task record: no run recorded | AC-3 left unchecked on purpose; must not be reported as passing |
 - **Risks / human decisions:** G6 trigger hit — data migration (version 2 → 3). Worst case: a version 2 save whose optional block is missing is migrated with the default, the caller is told the load succeeded, and the original file is already rewritten — the user's setting is lost with no way back. Extra review therefore taken: before merge the reviewer re-runs the fail-closed and no-mutation checks against the version 2 fixture (AC-2 evidence row) instead of trusting the round-trip case alone. If the autosave assumption above turns out false, the task returns to planning instead of widening scope silently.

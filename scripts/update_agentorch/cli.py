@@ -22,27 +22,29 @@ RETIRED_EDITIONS = ('local',)
 
 
 def read_edition(project: Path) -> str:
-    """Read ``edition`` from docs/PROJECT.md; fail closed instead of guessing."""
+    """Return the carrier edition (`github`) for Format 2.0; reject retired/invalid keys.
+
+    Format 2.0 removes the `edition` key from `docs/PROJECT.md`, so an absent
+    file or absent `edition` key defaults cleanly to `'github'`. A legacy
+    `docs/PROJECT.md` that still explicitly declares retired `local` or an
+    unsupported value still fails closed.
+    """
     config = Path(project) / 'docs' / 'PROJECT.md'
+    if not config.is_file():
+        return 'github'
     try:
         text = config.read_text(encoding='utf-8')
     except OSError as exc:
         raise ValueError(f'cannot read {config}: {exc}') from exc
     match = EDITION_RE.search(text)
     if not match:
-        raise ValueError(f'{config} does not declare an edition (expected github)')
+        return 'github'
     value = match.group(1).strip().strip('`').strip()
     if value in RETIRED_EDITIONS:
         raise ValueError(
-            f'{config}: edition {value!r} is retired: the mainline and every '
-            'next-generation install package provide the `github` edition only, and the '
-            'update entry no longer prepares a local task packet. Nothing was written. '
-            'To keep an existing local install running, stay on the verified Release '
-            'v2.0.0 (tag v2.0.0) and do not upgrade this kit. To move forward, either '
-            'stay on v2.0.0 or run the one-time approved local -> github migration in '
-            'kit/orchestration.md section 6, then set "- `edition`: github" in '
-            'docs/PROJECT.md. To roll back after upgrading, reinstall the v2.0.0 '
-            'release package.')
+            f'{config}: edition {value!r} is retired: Format 2.0 is GitHub-only. '
+            'Nothing was written. To keep an existing local install running, stay on '
+            'the verified Release v2.0.0 (tag v2.0.0) and do not upgrade this kit.')
     if value not in VALID_EDITIONS:
         raise ValueError(f'{config}: edition {value!r} is not one of {list(VALID_EDITIONS)}')
     return value

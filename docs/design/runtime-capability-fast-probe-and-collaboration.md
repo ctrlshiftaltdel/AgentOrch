@@ -2,7 +2,7 @@
 
 > **状态：PROPOSED（设计提案，未冻结、未实现、不是现行规则）。** 日期：2026-10-31。任务：Issue [#174](https://github.com/ctrlshiftaltdel/AgentOrch/issues/174)。
 >
-> **本文不修改 `docs/orchestration.md` 的 C1–C4，也不把任何提案写成已生效行为。** 现行唯一权威仍是 [核心编排契约 §5](../orchestration.md) 与 [Runtime Capability Record](../../templates/runtime-capability.md)；在后续独立契约任务被 Owner 批准、实现并回归之前，本文件只有设计参考价值。文中所有“应 / 将 / 建议 / 未来”均为提案语气，不是已发布产品行为。
+> **本文不修改 `docs/orchestration.md` 的 C1–C4，也不把任何提案写成已生效行为。** 现行唯一权威仍是 [核心编排契约 §5](../../kit/orchestration.md) 与 [Runtime Capability Record](../../templates/runtime-capability.md)；在后续独立契约任务被 Owner 批准、实现并回归之前，本文件只有设计参考价值。文中所有“应 / 将 / 建议 / 未来”均为提案语气，不是已发布产品行为。
 >
 > 设计目标：[docs/PLAN.md](../PLAN.md) §2–§4；阶段登记：[docs/implementation-plan.md](../implementation-plan.md) §14.4；项目配置：[docs/PROJECT.md](../PROJECT.md)。证据的时间属性（已观测 / 计划 / 未知）在 §9 分开列出；本文不把历史探测结果当作当前 head 的证据。
 
@@ -321,4 +321,4 @@ templates/runtime-capability.md 记录证据、限制与语义版本。
 
 ---
 
-**本文的状态再声明**：`PROPOSED`。它不是已冻结契约，不是已实现功能，不是对现行 C1–C4 的修改，也不是对任何 Runtime 能力的实测结论。真正生效需要独立契约任务冻结、实现、负向回归与当前 head 的四平台 CI；在那之前，现行 [核心编排契约](../orchestration.md) §5 继续有效。
+**本文的状态再声明**：`PROPOSED`。它不是已冻结契约，不是已实现功能，不是对现行 C1–C4 的修改，也不是对任何 Runtime 能力的实测结论。真正生效需要独立契约任务冻结、实现、负向回归与当前 head 的四平台 CI；在那之前，现行 [核心编排契约](../../kit/orchestration.md) §5 继续有效。

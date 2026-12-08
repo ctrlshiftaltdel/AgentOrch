@@ -1753,7 +1753,20 @@ class InputErrorTests(BatchCase):
         plan = self.plan([self.task('T1', 'a.txt')])
         check = self.cli('check', '--plan', str(self.write_plan(plan)))
         self.assertEqual(check.returncode, 2)
-        self.assertIn('exactly one', check.stderr)
+        self.assertIn('unsupported legacy `edition`', check.stderr)
+
+    def test_format2_project_without_edition_key_passes_check(self):
+        (self.repo / 'docs' / 'PROJECT.md').write_text(
+            '# Project\n\n- 允许改动路径：`a.txt`、`b.txt`\n'
+            '- 永远禁止改动路径 / 文件：`LICENSE.md`\n',
+            encoding='utf-8')
+        _git(self.repo, 'add', 'docs/PROJECT.md')
+        _git(self.repo, 'commit', '-q', '-m', 'format 2.0 project config without edition')
+        plan = self.plan([self.task('T1', 'a.txt')])
+        check = self.cli('check', '--plan', str(self.write_plan(plan)))
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertIn('T1:', check.stdout)
+        self.assertIn('project_paths: known', check.stdout)
 
     def test_plan_requires_checks_authorization_and_distinct_branch(self):
         no_checks = self.plan([self.task('T1', 'a.txt')], risk_checks=[])
@@ -1816,7 +1829,8 @@ class RetiredLocalBatchTests(BatchCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('retired', result.stderr)
         self.assertIn('v2.0.0', result.stderr)
-        self.assertIn('kit/orchestration.md section 6', result.stderr)
+        self.assertIn('GitHub-only', result.stderr)
+        self.assertIn('Nothing was written', result.stderr)
         run = self.cli('run', '--plan', str(path), '--journal', str(journal),
                        '--repo', str(self.repo))
         self.assertEqual(run.returncode, 2, run.stdout + run.stderr)

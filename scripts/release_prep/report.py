@@ -93,7 +93,7 @@ STANDARD_VERIFICATION_COMMANDS = (
     "uv run python scripts/report_metrics.py --gold-sample "
     "--since 2026-01-01 --until 2026-02-01 --json",
     "uv run python scripts/architecture/check.py --project . --json",
-    "uv run python -m py_compile scripts/orchestrator.py scripts/validate_kit.py",
+    "uv run python -m py_compile scripts/validate_kit.py",
 )
 
 

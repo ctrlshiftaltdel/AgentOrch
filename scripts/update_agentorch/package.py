@@ -41,7 +41,8 @@ CHECK_ORDER = (
     'VERSION_MATCH',
 )
 
-UPSTREAM_CATEGORIES = ('core', 'edition', 'template', 'project-profile')
+UPSTREAM_CATEGORIES = ('core', 'template', 'project-profile')
+LEGACY_V1_CATEGORIES = ('edition',)
 PROFILE_PATHS = (
     'ORCHESTRATION-PROJECT.md',
     'docs/PROJECT.md',
@@ -101,17 +102,25 @@ class PackageResult:
 # --- manifest schema (frozen update-manifest.schema.json) -------------------
 
 def classify_upstream(path: str) -> str:
-    if path.startswith('editions/'):
-        return 'edition'
     if path.startswith('templates/'):
         return 'template'
     if path in PROFILE_PATHS:
         return 'project-profile'
-    # Everything else is core, including a contract shipped under docs/: the
-    # contract is kit-owned wherever it lives. The 1.7.1 bridge release ships it
-    # at kit/orchestration.md; migrate.py defines the one prepared move and treats
-    # the docs/ side as core instead of project-owned after that move.
+    # Format 2.0 ships all 6 workflow rules under kit/ as core; editions/ is eliminated.
     return 'core'
+
+
+def _expected_manifest_category(path: str, format_version: object) -> str:
+    """Expected category for *path* under *format_version*.
+
+    Format 2.0+ uses `classify_upstream` exclusively (no `edition` category).
+    Legacy Format 1.x manifests (such as a v3.x baseline during upgrade) still
+    carry `editions/*` with category `edition`.
+    """
+    if isinstance(format_version, str) and format_version.startswith('1.') \
+            and path.startswith('editions/'):
+        return 'edition'
+    return classify_upstream(path)
 
 
 def package_path_errors(path: object, *, max_length: int = 512) -> list[str]:
@@ -196,11 +205,15 @@ def manifest_schema_errors(manifest: object) -> list[str]:
             previous = path
             seen.add(path)
             category = entry.get('category')
-            if category not in UPSTREAM_CATEGORIES:
+            expected_cat = _expected_manifest_category(path, format_version)
+            allowed_cats = (UPSTREAM_CATEGORIES + LEGACY_V1_CATEGORIES
+                            if isinstance(format_version, str) and format_version.startswith('1.')
+                            else UPSTREAM_CATEGORIES)
+            if category not in allowed_cats:
                 errors.append(f'{label} has an unknown category: {category!r}')
-            elif category != classify_upstream(path):
+            elif category != expected_cat:
                 errors.append(f'{label} category {category!r} does not match path {path!r} '
-                              f'({classify_upstream(path)!r})')
+                              f'({expected_cat!r})')
         digest = entry.get('sha256')
         if not isinstance(digest, str) or not SHA256_RE.match(digest):
             errors.append(f'{label} sha256 must be 64 lowercase hex characters')

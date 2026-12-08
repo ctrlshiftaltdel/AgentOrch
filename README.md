@@ -33,9 +33,9 @@
 ## 核心能力
 
 - **任务与状态治理**：任务 ID、依赖、允许 / 禁改路径、验收标准、状态流转和审查修复轮次。
-- **冲突控制**：本地底座提供数据库范围内的原子路径锁与具名资源锁；GitHub 底座通过登记块和开放 PR 路径检查协调冲突。
+- **冲突控制**：通过 Issue `ORCH-TASK-REGISTRY` 登记块、开放 PR 路径检查与可选具名资源登记协调冲突。
 - **独立审查与证据门禁**：执行者不自批、不自合；批准绑定具体 head，代码变化后必须在新 head 上重新验证。
-- **项目启动工具箱**：可复用的项目配置、设计 / 计划 / 任务包 / 审查模板，以及本地和 GitHub 两套角色操作手册。
+- **项目启动工具箱**：可复用的项目配置、设计 / 计划 / 任务包 / 审查模板，以及收口在 `kit/` 的 6 份随包工作流规则与操作手册。
 - **架构与漂移诊断**：可选的架构契约检查、套件清单与只读漂移报告；不会擅自覆盖下游项目文件。
 - **自我完善闭环**：登记经验来源、采集可追溯证据、管理和验证 Lesson、形成改进提案与任务包。
 - **安全更新引擎**：校验来源与发行清单，按文件分类更新，并提供备份、回滚和需要人工决策时的停止机制。
@@ -45,17 +45,17 @@
 - **角色发现与匹配（Phase D S2）**：优先使用运行时正式枚举，无法枚举时读取显式注册表；按硬筛选（可调用性、模态、工具、权限、Reviewer 独立性）后接可解释排序，给出 Master / Execution / Reviewer 建议。能力 `UNKNOWN` / `STALE` 或缺少角色时降级人工交接，不自动创建或授权 Agent，选择不等于派发。
 - **模型评测与角色专项选型（Phase D S3）**：可选接入 Artificial Analysis 官方 Data API，把官方返回映射为带来源、索引版本、查询时间与新鲜度的供应商无关快照；外部数据只在 S2 硬筛选之后补充角色相关证据与排序。API Key 只从受保护环境变量读取，离线时基础治理不受影响；Reviewer 没有专项证据时标 `UNKNOWN`，不用通用总分冒充。
 - **本机角色表现反馈与可解释校准（Phase D S4）**：把 Master / Execution / Reviewer 在**当前 scope** 内的真实任务表现（任务类别、首次验收、返工轮次、合并后回归缺陷、真实可采集的耗时 / 成本；Reviewer 的确认问题、误报与需要独立对照的漏报；Master 的计划遗漏与拆分返工）追加记录到 `.local/agent-orch/<scope-id>/observed-performance.md`。报告只给可解释建议：每项指标带样本量、窗口、任务类别、缺失值与 coverage；样本不足、模型 / Runtime 身份变化或证据过期时标 `UNKNOWN` / `STALE` 且不排名；不自动改提示词、权限或模型配置，也不把聊天记忆、自评、合并成功或 CI 绿灯当质量证据。
-- **会话入口接线与端到端回归（Phase D S5）**：`docs/orchestration.md` 的会话入口按「C1–C4 先决 → 实际工具事实 → scope / 记录 → 发现与匹配 → 可选模型数据 → 可选本机反馈」串起 S1–S4，两个底座的 Master / Execution 手册同步同一套角色约束与结果语义；缺少角色、不能真实 spawn、数据过期或本地写入失败时输出具体原因并降级，任何选择都不读作“已派发”。合成回归新增 E 组（E1 正向 + E2–E13 负向），全部使用模拟 Runtime、固定模型目录与临时目录，不访问真实网络 / Key / `.local`。
+- **会话入口接线与端到端回归（Phase D S5）**：`kit/orchestration.md` 的会话入口按「C1–C4 先决 → 实际工具事实 → scope / 记录 → 发现与匹配 → 可选模型数据 → 可选本机反馈」串起 S1–S4，`kit/master.md` 与 `kit/execution.md` 同步同一套角色约束与结果语义；缺少角色、不能真实 spawn、数据过期或本地写入失败时输出具体原因并降级，任何选择都不读作“已派发”。合成回归新增 E 组（E1 正向 + E2–E13 负向），全部使用模拟 Runtime、固定模型目录与临时目录，不访问真实网络 / Key / `.local`。
 
-## 受支持的底座
+## 交付载体（GitHub）
 
-主线和下一代安装包只提供 <code>github</code> 底座：Issue、Draft PR、PR 评论与 CI 是任务记录与证据的载体。核心角色、状态语义、审查门和证据标准不因载体而降低。
+`v4.0.0`（`Format 2.0`）采用纯 GitHub 架构：全部 6 份随包工作流文件收口在 `kit/`（`kit/orchestration.md`、`kit/master.md`、`kit/execution.md`、`kit/issue-template.md`、`kit/pr-template.md`、`kit/active-task-registry.md`），Issue、Draft PR、PR 评论与 CI 是唯一的任务记录与证据载体。
 
-| 底座 | 任务载体 | 适合场景 | 主要边界 |
+| 载体 | 任务载体 | 适合场景 | 主要边界 |
 | --- | --- | --- | --- |
-| **<code>github</code>** | Issue、Draft PR、PR 评论与 CI | 多人协作、跨机器接手、公开可核验的交付 | Issue 登记块和 PR 路径检查是协作性防冲突，不是跨请求原子锁 |
+| **GitHub** | Issue、Draft PR、PR 评论与 CI | 多人协作、跨机器接手、公开可核验的交付 | Issue 登记块和 PR 路径检查是协作性防冲突，不是跨请求原子锁 |
 
-`local`（SQLite 任务库）已从主线与下一代安装包退场。既有 local 安装固定在被验证的 Release <code>v2.0.0</code> 上继续运行、不要升级本套件；要跟进主线，按 [核心编排契约](kit/orchestration.md) 第 6 节做一次性迁移，或整体回退到 <code>v2.0.0</code>。详见 [底座与迁移说明](docs/README.md)。
+历史 `v3.x`（`Format 1.7`）线保留在 `v3.1.0`，从 `v3.x` 升级至 `v4.0.0`（`Format 2.0`）的路径迁移说明见 [升级指南](docs/upgrade.md)。
 
 ## 工作流概览
 
@@ -95,10 +95,9 @@ AgentOrch 的自我完善不等于“让模型自由修改仓库”。它有明�
 
 **推荐通过 [GitHub Releases](https://github.com/ctrlshiftaltdel/AgentOrch/releases/latest) 获取发行包。** 发行包是面向下游项目的可复用内容；源仓库还包含 AgentOrch 自身的开发记录、契约、审计与发布材料。
 
-1. **新项目**：将发行包解压到项目根目录，按实际情况填写 <code>docs/PROJECT.md</code>，尤其是 <code>edition</code>、允许 / 禁改路径和验证命令。
-2. **确认底座**：将 <code>edition</code> 设为 <code>github</code>（唯一受支持的取值）；<code>local</code> 是已退场的旧配置，会得到固定 <code>v2.0.0</code> 或迁移的指引。
-3. **恢复规则**：先阅读 <code>AGENTS.md</code> 和 <code>docs/orchestration.md</code>，然后使用对应底座的 Master 手册开始工作。
-4. **已有项目**：不要直接把发行包解压覆盖到现有仓库。隔离接入提供受限新安装（需官方 Release 校验字节、专属且干净的 Git linked worktree、调用者显式声明无其他写入者，且目标 `agentorch/` 为空或不存在）、同来源且可重新认证的升级（安装器取回旧版官方 Release 并逐文件比对；本地清单只作候选 tag 提示），以及受限旧根迁移切片（旧根与重新获取并校验的官方历史 Release 逐字节一致、无本地修改、目标为空或不存在时，只新增 `agentorch/` 并保留旧根原路径原字节，不移动、不删除）。真实官方历史 Release 资产、真实下游与跨平台的跨进程回滚、普通非 linked worktree 与跨平台能力仍未完成，AC-9 未通过。调用者声明不是强制隔离证明，实际接入、升级或迁移前仍须人工评估。
+1. **新项目**：将发行包解压到项目根目录，复制 <code>templates/project.md</code> 到 <code>docs/PROJECT.md</code> 并按实际情况填写允许 / 禁改路径和验证命令；运行 <code>python scripts/validate_kit.py --init-plan</code> 初始化 <code>docs/PLAN.md</code>。
+2. **恢复规则**：先阅读 <code>AGENTS.md</code> 与 <code>kit/orchestration.md</code>，然后使用 <code>kit/master.md</code> 开始工作。
+3. **已有项目**：不要直接把发行包解压覆盖到现有仓库。隔离接入提供受限新安装（需官方 Release 校验字节、专属且干净的 Git linked worktree、调用者显式声明无其他写入者，且目标 `agentorch/` 为空或不存在）、同来源且可重新认证的升级（安装器取回旧版官方 Release 并逐文件比对；本地清单只作候选 tag 提示），以及受限旧根迁移切片（旧根与重新获取并校验的官方历史 Release 逐字节一致、无本地修改、目标为空或不存在时，只新增 `agentorch/` 并保留旧根原路径原字节，不移动、不删除）。真实官方历史 Release 资产、真实下游与跨平台的跨进程回滚、普通非 linked worktree 与跨平台能力仍未完成，AC-9 未通过。调用者声明不是强制隔离证明，实际接入、升级或迁移前仍须人工评估。
 
 完整安装步骤、Agent 话术与命令对照、既有项目接入流程见 **[完整上手指南](docs/README.md)**。
 
@@ -117,11 +116,11 @@ uv run python scripts/run_delivery_scenarios.py --json</code></pre>
 | 需要了解 | 文档 |
 | --- | --- |
 | 权限、角色、Git 纪律与公开仓库安全规则 | [AGENTS.md](AGENTS.md) |
-| 状态机、证据矩阵、合并门与会话入口 | [核心编排契约](docs/orchestration.md) |
-| 快速上手、底座选择与已有项目接入 | [完整用户指南](docs/README.md) |
+| 状态机、证据矩阵、合并门与会话入口 | [核心编排契约](kit/orchestration.md) |
+| 快速上手与已有项目接入 | [完整用户指南](docs/README.md) |
 | 设计目标与原则 | [设计目标](docs/PLAN.md) |
 | 阶段计划与当前项目状态 | [阶段计划](docs/implementation-plan.md) |
-| GitHub 协作手册 | [github Master 手册](editions/github/master.md) |
+| GitHub 协作手册 | [Master 手册](kit/master.md) |
 | 自我完善闭环 | [自我完善文档](docs/self-improvement/README.md) |
 | 版本升级、安全更新与回滚 | [升级指南](docs/upgrade.md) |
 | 交付指标与证据口径 | [指标说明](docs/metrics.md) |
@@ -132,7 +131,7 @@ uv run python scripts/run_delivery_scenarios.py --json</code></pre>
 
 AgentOrch **不**是 Agent Runtime、模型服务或 AI 网关，也不负责实际运行模型、自动启动子 Agent、替代 Agent 编写业务代码、自动合并 Git 分支，或在下游项目中无授权地同步 / 覆盖文件。实际执行能力来自你选用的 Agent、工具、Git 与 CI 环境；AgentOrch 负责让流程、权限、状态和证据有可核验的约束。
 
-此外，<code>github</code> 底座依赖 GitHub Issue / PR / CI 可用性；私有来源采集需要已有授权。外部平台或运行时未实际验证的能力应保持 <code>UNKNOWN</code> / <code>NOT_RUN</code>，不可仅凭提示词声明当作已具备。
+此外，GitHub 载体依赖 Issue / PR / CI 可用性；私有来源采集需要已有授权。外部平台或运行时未实际验证的能力应保持 <code>UNKNOWN</code> / <code>NOT_RUN</code>，不可仅凭提示词声明当作已具备。
 
 ## 版本与许可证
 

@@ -48,7 +48,7 @@ def _drive_issue_to_master_review(carrier, head_sha=HEAD_SHA):
 # Group D - orchestration base and evidence decay
 # --------------------------------------------------------------------------- #
 def scenario_d1(ctx):
-    """Positive control: legal github edition, resource declaration and carrier closeout."""
+    """Positive control: Format 2.0 project config, resource declaration and carrier closeout."""
     batch = _batch()
     scope = _scope()
     risk = _risk()
@@ -57,9 +57,7 @@ def scenario_d1(ctx):
     head_sha = _commit_files(repo, {'src/d1.py': 'RESOURCE_OK = True\n'},
                              message='d1 implementation', branch='batch/d1')
     config = batch.project_config(repo)
-    batch._require_edition(config)
-    edition = config['edition']
-    _require(edition == 'github', f'expected edition github, got {edition!r}')
+    _require(config['edition'] == 'github', f'expected github carrier, got {config["edition"]!r}')
 
     fields = _canonical(ctx)[0]
     packet_text = _packet(
@@ -112,54 +110,46 @@ def scenario_d1(ctx):
         _require(batch._open_pr_conflicts(followup, 'batch/d1-next') == {},
                  'VERIFIED carrier still held path lock')
 
-    return [f'edition: {edition}',
+    return [f'carrier: {config["edition"]}',
             'resource declaration db:test/main:exclusive: 0 findings',
             f'check_scope: {scope_report["status"]}; risk: {risk_report["level"]}',
             'GitHub carrier: DISPATCHED -> VERIFIED, 0 conflicts after release']
 
 
 def scenario_d2(ctx):
-    """An illegal, missing, duplicated, retired or switched edition fails closed."""
+    """Missing/broken project config and residual legacy Format 1.x paths fail closed."""
     batch = _batch()
     cases = []
-    for label, body, needle in (
-        ('missing key', '# Synthetic project\n\nno edition line here\n', 'found 0 declaration'),
-        ('illegal value', '# Synthetic project\n\n- `edition`：`gitlab`\n', 'gitlab'),
-        ('duplicate key', '# Synthetic project\n\n- `edition`：`local`\n- `edition`：`github`\n',
-         'found 2 declaration'),
-    ):
-        root = ctx.sandbox / f'edition-{label.replace(" ", "-")}'
-        (root / 'docs').mkdir(parents=True, exist_ok=True)
-        (root / 'docs' / 'PROJECT.md').write_text(body, encoding='utf-8')
-        message = _expect_refused(
-            lambda root=root: batch._require_edition(batch.project_config(root)),
-            needle, label)
-        _require('docs/PROJECT.md' in message, f'{label} refusal omitted docs/PROJECT.md: {message}')
-        cases.append(f'{label}: {message}')
 
-    broken = ctx.sandbox / 'edition-absent'
+    broken = ctx.sandbox / 'config-absent'
     broken.mkdir(parents=True, exist_ok=True)
     cases.append('missing file: ' + _expect_refused(
         lambda: batch.project_config(broken), 'docs/PROJECT.md is required', 'missing file'))
 
-    retired = ctx.sandbox / 'edition-retired'
-    (retired / 'docs').mkdir(parents=True, exist_ok=True)
-    (retired / 'docs' / 'PROJECT.md').write_text(
-        '# Synthetic project\n\n- `edition`：`local`\n', encoding='utf-8')
-    retired_msg = _expect_refused(
-        lambda: batch._require_edition(batch.project_config(retired)),
-        'v2.0.0', 'retired local edition')
-    _require('retired' in retired_msg.lower() or 'not supported' in retired_msg.lower(),
-             f'retired edition refusal did not state retirement: {retired_msg}')
-    cases.append(f'retired local: {retired_msg}')
+    bad_verify = ctx.sandbox / 'config-bad-verify'
+    (bad_verify / 'docs').mkdir(parents=True, exist_ok=True)
+    (bad_verify / 'docs' / 'PROJECT.md').write_text(
+        '# Synthetic project\n\n## 验证命令\n\n- 快速测试：无可执行命令\n', encoding='utf-8')
+    cases.append('bad verification line: ' + _expect_refused(
+        lambda: batch.project_config(bad_verify), 'no interpretable command',
+        'bad verification line'))
 
-    valid = ctx.sandbox / 'edition-switched'
-    (valid / 'docs').mkdir(parents=True, exist_ok=True)
-    (valid / 'docs' / 'PROJECT.md').write_text(
-        '# Synthetic project\n\n- `edition`：`github`\n', encoding='utf-8')
-    cases.append('switched edition: ' + _expect_refused(
-        lambda: batch._require_edition(batch.project_config(valid), expected='other'),
-        'switched edition', 'mid-run edition switch'))
+    # Residual legacy Format 1.x artifacts fail closed in validate_kit.
+    legacy_root = ctx.sandbox / 'legacy-artifacts'
+    (legacy_root / 'editions' / 'github').mkdir(parents=True, exist_ok=True)
+    (legacy_root / 'editions' / 'github' / 'master.md').write_text('# stale\n', encoding='utf-8')
+    (legacy_root / 'docs').mkdir(parents=True, exist_ok=True)
+    (legacy_root / 'docs' / 'orchestration.md').write_text('# stale pointer\n', encoding='utf-8')
+    (legacy_root / 'docs' / 'note.md').write_text(
+        '[old](../editions/github/master.md)\n', encoding='utf-8')
+    errors, _ = ctx.vk.validate_kit(legacy_root)
+    cases.append('residual editions/: ' + _expect_finding(
+        errors, 'legacy editions/ directory must be removed', 'residual editions/'))
+    cases.append('residual docs/orchestration.md: ' + _expect_finding(
+        errors, 'legacy pointer docs/orchestration.md must be removed',
+        'residual docs/orchestration.md'))
+    cases.append('unupdated legacy link: ' + _expect_finding(
+        errors, 'unupdated legacy path link', 'unupdated legacy link'))
     return cases
 
 

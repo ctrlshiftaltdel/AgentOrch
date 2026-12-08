@@ -2,9 +2,8 @@
 """Post-merge verification profile (Issue #188).
 
 The merge gate G4 requires the configured checks on the current head, and
-the core contract (``kit/orchestration.md`` in the 1.7.1 bridge release; the
-future ``docs/orchestration.md`` layout is recognised too) requires
-``docs/PROJECT.md``'s commands after the merge.
+the core contract (``kit/orchestration.md``) requires ``docs/PROJECT.md``'s
+commands after the merge.
 The default post-merge set is the full one::
 
     python scripts/validate_kit.py                          # quick
@@ -66,7 +65,7 @@ PROFILE_KEY = 'verification_profile'
 PROFILE_RISK_PILOT = 'risk_pilot'
 PROFILE_SOURCE = 'docs/PROJECT.md'
 
-# Same declaration shape as the ``edition`` key in docs/PROJECT.md: a Markdown
+# Same declaration shape as Markdown list keys in docs/PROJECT.md: a Markdown
 # list item with the key optionally backticked.
 PROFILE_LINE = re.compile(
     r'^\s*[-*]\s*`?' + PROFILE_KEY + r'`?\s*[:：]\s*(?P<value>.*)$', re.M)
@@ -90,19 +89,18 @@ COMMANDS = {
 RESTRICTED_PATHS = frozenset({
     'AGENTS.md',
     'VERSION.md',
-    # The core contract may live at kit/orchestration.md (1.7.1 bridge release)
-    # or docs/orchestration.md (prepared for the next release). Both stay
-    # high-risk paths and must keep the full regression under a risk_pilot claim.
+    # Retired in #322 (Format 2.0): kept restricted so reintroducing the pointer
+    # still requires full regression under a risk_pilot claim.
     'docs/orchestration.md',
     'docs/PROJECT.md',
     'docs/PLAN.md',
 })
 RESTRICTED_PREFIXES = (
-    # The kit/ directory is where the shipped contract currently lives, and it
-    # stays restricted too: if it is ever put back (partial migration, old
-    # checkout), it must not lose the full regression.
+    # All 6 shipped workflow rules live under kit/ (Format 2.0).
     'kit/',
     '.github/workflows/',
+    # Retired in #322 (Format 2.0): kept restricted so reintroducing editions/
+    # still requires full regression.
     'editions/',
     'scripts/',
     'release/',

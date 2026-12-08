@@ -90,7 +90,7 @@ def parse_format(format_version: object) -> tuple[int, int] | None:
 #
 # Do not derive this from the target package's MANIFEST.json: that is attacker
 # controlled input, and deriving it would make the check circular.
-DECLARED_SUPPORTED_FORMATS = ('1.7',)
+DECLARED_SUPPORTED_FORMATS = ('1.7', '2.0')
 
 RULE_TAG_MATCHES_FORMAT = 'tag_matches_format'
 RULE_DECLARED_SUPPORTED_FORMAT = 'declared_supported_format'

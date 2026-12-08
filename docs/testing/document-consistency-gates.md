@@ -1,6 +1,6 @@
 # 文档一致性门禁（Issue #154）
 
-> **状态：`ACTIVE`。** 本文件说明 `scripts/validate_kit.py` 中可机器判定的文档一致性检查：检查什么、依据哪份登记、失败时怎么修、明确不检查什么。它只描述检查口径，不新增、不改写任务状态机、合并门、锁或证据矩阵——那些规则只在 [`docs/orchestration.md`](../orchestration.md) 与 [`AGENTS.md`](../../AGENTS.md) 定义。文件责任与生命周期语义分别在 [repository-map.md](../architecture/repository-map.md) 与 [document-lifecycle.md](../architecture/document-lifecycle.md)。
+> **状态：`ACTIVE`。** 本文件说明 `scripts/validate_kit.py` 中可机器判定的文档一致性检查：检查什么、依据哪份登记、失败时怎么修、明确不检查什么。它只描述检查口径，不新增、不改写任务状态机、合并门、锁或证据矩阵——那些规则只在 [`docs/orchestration.md`](../../kit/orchestration.md) 与 [`AGENTS.md`](../../AGENTS.md) 定义。文件责任与生命周期语义分别在 [repository-map.md](../architecture/repository-map.md) 与 [document-lifecycle.md](../architecture/document-lifecycle.md)。
 
 ## 1. 适用范围
 

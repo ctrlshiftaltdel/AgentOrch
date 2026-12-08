@@ -39,18 +39,17 @@ The entry performs, in order:
 
 1. route the message through `scripts/self_improvement/planning.py::route_request`
    (one trigger table, no second vocabulary);
-2. read `docs/PROJECT.md` for `edition`, read the installed `MANIFEST.json` for the
-   installed Format / version, and inspect Git head / branch / dirty paths;
-3. call the #51 engine (`scripts/update_agentorch/engine.py`) without changing its
+2. read the installed `MANIFEST.json` for the installed Format / version, and inspect
+   Git head / branch / dirty paths;
+3. call the safe update engine (`scripts/update_agentorch/engine.py`) without changing its
    verification, classification, backup or rollback semantics;
-4. shape the delivery for the edition:
+4. shape the GitHub delivery payload:
 
-| Edition | Delivery shape | What the entry does **not** do |
+| Carrier | Delivery shape | What the entry does **not** do |
 |---|---|---|
-| `local` | Task packet + branch / Worktree hand-off | It does not write the SQLite task database. Register with `scripts/orchestrator.py task add/ready/dispatch`. |
-| `github` | Issue body + Draft PR payload | It does not call `gh`. Create the Issue and Draft PR yourself and link them. |
+| GitHub | Issue body + Draft PR payload | It does not call `gh`. Create the Issue and Draft PR yourself and link them. |
 
-Both shapes carry the same gate record: review required, no self-approval, no
+The payload carries the standard gate record: review required, no self-approval, no
 automatic merge, conflicts and `HD-*` decisions listed.
 
 Exit codes: `0` planned / applied, `2` stopped (conflict, unsafe package, invalid
@@ -168,8 +167,7 @@ start it.
    `NEEDS_EVIDENCE` / `BLOCKED`, and an unrecognised change is never treated as
    safe. Both carrier shapes record the Git base/head, diff SHA-256, changed
    paths, review status and next action so a later session can see what evidence
-   is still missing. Registering a task is always a Master action on the current
-   edition's carrier.
+   is still missing. Registering a task is always a Master action on GitHub.
 
 Templates: [`proposal.md`](proposal.md), [`task-packet.md`](task-packet.md),
 [`closure-report.md`](closure-report.md). Field meanings and the G1–G6 gates are

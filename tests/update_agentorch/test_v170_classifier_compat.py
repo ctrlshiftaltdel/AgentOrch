@@ -53,12 +53,19 @@ SHA256_RE = re.compile(r'^[0-9a-f]{64}$')
 
 CORE = 'kit/orchestration.md'
 PROJECT_OWNED_CONTRACT = 'docs/orchestration.md'
-# Files the mainline retired together with the `local` edition (#280) and the
-# SQLite scheduler (#321). The published v1.7.0 updater treats any baseline file
-# that vanished from the target as a blocking removal, so this release is
-# *expected* to be refused by it: the owner keeps local installs on Release
-# v2.0.0 instead of upgrading them.
+# Files the mainline retired or relocated since v1.7.0:
+# - `editions/local/` retired in #280
+# - SQLite scheduler `scripts/orchestrator.py` + `tests/test_orchestrator.py` retired in #321
+# - `editions/github/*` consolidated into `kit/*` in #322 (Format 2.0)
+# The published v1.7.0 updater treats any baseline file that vanished from the
+# target as a blocking removal, so this MAJOR Format 2.0 release is *expected*
+# to be refused by an old v1.7.0 client rather than applied silently.
 RETIRED_EDITION_FILES = (
+    'editions/github/active-task-registry.md',
+    'editions/github/execution.md',
+    'editions/github/issue-template.md',
+    'editions/github/master.md',
+    'editions/github/pr-template.md',
     'editions/local/execution.md',
     'editions/local/master.md',
     'scripts/orchestrator.py',
@@ -115,10 +122,10 @@ def audit_frozen_manifest(payload):
     return errors
 
 
-def load(name, path, *, register=False):
+def load(name, path, *, register=True):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    if register:  # dataclasses look their module up in sys.modules
+    if register:  # dataclasses and Python 3.13 introspection look up sys.modules
         sys.modules[name] = module
     spec.loader.exec_module(module)
     return module

@@ -170,10 +170,9 @@ FORBIDDEN_REGEXES = [
 # of check a, which already pins the file set to REQUIRED).
 FORBIDDEN_SEGMENTS = frozenset({'.orchestration', 'release', '.worktrees', '.workbuddy',
                                 '.git', '.local'})
-# `docs/` must not ship in this bridge release. The published v1.7.0 updater
-# treats that prefix as project-owned and will not write a new file there.
-# The contract ships at kit/orchestration.md instead. Keep the allowlist empty
-# so a later docs/ path cannot enter the package by accident.
+# `docs/` never ships in Format 2.0: all 6 shipped workflow rules live under
+# `kit/` and `docs/` stays strictly host/repository-owned. Keep the allowlist
+# empty so a docs/ path cannot enter the package by accident.
 PACKAGE_DOC_PATHS = frozenset()
 FORBIDDEN_PATHS = frozenset({'scripts/build_release.py'})
 
@@ -359,7 +358,6 @@ def _prepare_batch_self_check_repo(repo):
     (repo / 'docs').mkdir()
     (repo / 'docs' / 'PROJECT.md').write_text(
         '# Project configuration\n\n'
-        '- `edition`: `github`\n'
         '- 允许改动路径：`app.py`、`tests/`、`docs/`\n'
         '- 永远禁止改动路径 / 文件：`LICENSE.md`\n',
         encoding='utf-8')
@@ -468,9 +466,9 @@ def batch_capability_errors(pkg_root, scratch_dir):
         if f'{BATCH_SELF_CHECK_TASK_ID}:' not in out:
             failures.append('(m) batch_delivery.py check did not print the task id '
                             f'{BATCH_SELF_CHECK_TASK_ID!r}:\n{indent(out)}')
-        if 'edition: github' not in out:
-            failures.append('(m) batch_delivery.py check did not print edition '
-                            f'"github":\n{indent(out)}')
+        if 'project_paths: known' not in out:
+            failures.append('(m) batch_delivery.py check did not print '
+                            f'"project_paths: known":\n{indent(out)}')
     rc, status = run(['git', 'status', '--porcelain'], repo)
     if rc != 0:
         failures.append('(m) cannot read the throwaway repository status '
@@ -554,7 +552,7 @@ def run_self_check(zip_path, required, top_dir, extra_patterns=()):
             shipped_template = pkg_root / 'templates' / 'plan.md'
             (smoke / 'docs').mkdir()
             (smoke / 'docs' / 'PROJECT.md').write_text(
-                '# Project configuration\n\n- `edition`: `github`\n', encoding='utf-8')
+                '# Project configuration\n', encoding='utf-8')
             (smoke / 'templates').mkdir()
             (smoke / 'templates' / 'plan.md').write_bytes(shipped_template.read_bytes())
             rc, out = run([sys.executable, validator, '--init-plan',
