@@ -25,11 +25,11 @@
 
 **底座判定规则**：
 
-- 从 `docs/PROJECT.md` 的 `edition` 键读取取值，**唯一受支持的取值是 `github`**；该键是底座选择的唯一权威来源，`.orchestration/config.json` 只描述本地 CLI 运行参数，即使残留 `edition` 键也不参与路由。
+- 从 `docs/PROJECT.md` 的 `edition` 键读取取值，**唯一受支持的取值是 `github`**；该键是底座选择的唯一权威来源，不存在“缺省底座”，历史残留的 `.orchestration/` 目录不参与路由。
 - `edition: local` 是**不受支持的旧配置**：主线和下一代安装包不再提供 SQLite 任务调度。任何入口读到 `local` 必须在写入任何状态之前失败关闭，并给出同一段指引——既有 local 安装固定在被验证的 Release `v2.0.0`（tag `v2.0.0`）继续运行、不要升级本套件；要跟进主线则按第 6 节做一次性迁移，或整体回退到 `v2.0.0`。
 - 文件缺失、`edition` 键缺失、值为空或不在允许集合内（含类型错误，如 `1`、`true`）：输出明确错误并**停止**，不得猜测、不得按默认值继续、不得自行切换底座。错误信息必须包含缺失项、实际读到的值和建议修复位置。
 - 读取成功后，后续所有路由、命令和证据路径都以该底座为准。
-- 本地 CLI 不再调度任何底座：`task add` / `task ready` / `task dispatch` / `task status` / `task workspace` / `task amend` / `task unlock` 等调度命令一律拒绝执行并指向 Issue / PR；`init` / `init-plan`（只生成 docs/PLAN.md）拒绝 `local` 并给出退场指引；`backup`、`config show`、`task list`、`task show` 作为 GitHub-only 兼容的维护入口保留，可在任一 `edition` 下维护 / 只读既有归档。完整矩阵见 `README.md` 6.2。
+- 本地调度 CLI（`scripts/orchestrator.py`）已随 `local` 退场删除（#321）：任务登记、派发、锁与状态变更均由 GitHub Issue / PR 承载；设计目标模板初始化改由 `python scripts/validate_kit.py --init-plan` 承担（只从 `templates/plan.md` 生成 `docs/PLAN.md`，不创建 `.orchestration/` 状态；遇到 `edition: local` 或缺失 / 非法 `edition` 时失败关闭并给出退场指引或修复位置）。完整说明见 `docs/README.md` 第 3、6 节。
 
 ### 第二步：恢复状态
 
@@ -50,7 +50,7 @@ gh pr list --state open --limit 100
 
 必要时可补充 `git worktree list`、任务库事件查询、Issue 详情 / PR 时间线与最近提交记录。
 
-**计划权威（两层）**：恢复“方向对不对”时读 `docs/PLAN.md`——它是**设计目标权威**（为什么做、做到什么程度、原则与边界），任务方向不得与它冲突；若项目根目录仍有 1.3 之前的根 `PLAN.md`，先提示所有者 `git mv PLAN.md docs/PLAN.md` 迁移，迁移前以根 `PLAN.md` 为准、不得两处并用。恢复“计划到哪一步、下一步做什么”时读 `docs/` 里的阶段计划（项目需要时从 `templates/implementation-plan.md` 复制，`init` 不创建它）；阶段计划承载阶段目标、任务顺序、依赖与状态。`templates/plan.md` 只用于初始化复制，不得当作项目计划读取。两者冲突时，以 `docs/PLAN.md` 的设计目标为准，停下对齐并说明差异，不得各写一套。`docs/PLAN.md` 缺失时，提示用户运行 `python scripts/orchestrator.py init` 生成副本，不得凭聊天记忆补计划；阶段计划缺失时按项目的实际任务进展汇报，不要凭空补一份。
+**计划权威（两层）**：恢复“方向对不对”时读 `docs/PLAN.md`——它是**设计目标权威**（为什么做、做到什么程度、原则与边界），任务方向不得与它冲突；若项目根目录仍有 1.3 之前的根 `PLAN.md`，先提示所有者 `git mv PLAN.md docs/PLAN.md` 迁移，迁移前以根 `PLAN.md` 为准、不得两处并用。恢复“计划到哪一步、下一步做什么”时读 `docs/` 里的阶段计划（项目需要时从 `templates/implementation-plan.md` 复制，`init` 不创建它）；阶段计划承载阶段目标、任务顺序、依赖与状态。`templates/plan.md` 只用于初始化复制，不得当作项目计划读取。两者冲突时，以 `docs/PLAN.md` 的设计目标为准，停下对齐并说明差异，不得各写一套。`docs/PLAN.md` 缺失时，提示用户运行 `python scripts/validate_kit.py --init-plan` 生成副本，不得凭聊天记忆补计划；阶段计划缺失时按项目的实际任务进展汇报，不要凭空补一份。
 
 ### 第三步：按状态自动路由
 
@@ -218,19 +218,19 @@ PLANNED → READY → DISPATCHED/IN_PROGRESS → TASK_VERIFIED → INTEGRATED �
 - 只有 `VERIFIED` / `CANCELED` 自动释放；`FAILED`、`BLOCKED` 与状态未知保持占用，过期不等于释放。
 - 契约改动必须另开 Issue 重新冻结，实现任务不得在实现 PR 中顺手修改语义。
 
-操作入口（判定语义只在契约里，本节只列命令与配置键）：
+历史 `v2.0.0` `local` CLI 的资源锁操作入口（主线已删除 `scripts/orchestrator.py`，下表仅作历史对照；现行 `github` 底座只在 Issue `ORCH-TASK-REGISTRY` 的可选 `locked_resources` 字段协作登记，不宣称原子锁）：
 
-| 目的 | 命令 | 前置条件 |
+| 目的 | 历史 `v2.0.0` 命令 | 前置条件 |
 |------|------|----------|
 | 声明资源集合 | `task add ... --resources <id:mode>[:<ttl>] ...`（可选） | 资源 ID 已按契约 §2.1 规范化；不声明即不参与 |
 | 派发并取得整批锁 | `task dispatch <ID> --resource <id:mode>[:<ttl>] --holder <ID> --evidence <ref>` | 任务 `READY`；`.orchestration/config.json` 显式配置租约 |
-| 查看锁与阻塞 | `task resources [--resource <id>] [--all]`、`task list`、`task show <ID>` | 只读；`github` 底座只列出已存在记录 |
+| 查看锁与阻塞 | `task resources [--resource <id>] [--all]`、`task list`、`task show <ID>` | 只读 |
 | 续租自己的锁 | `task renew <ID> --holder <ID> [--reason ...]` | 只有持有者可续租；已强制解锁的任务得到 `LOCK_NOT_HELD` |
 | 回收过期锁 | `task reclaim <ID> --resource <id> --reason ... --evidence ...` | 已 `EXPIRED`、冷却期已过、附终局证据 |
 | 单资源释放 / 强制解锁 | `task unlock <ID> --resource <id> --reason ... [--force --authorized-by <ID>]` | 强制解锁必须有理由；非终局任务还需授权人 |
 | 跨会话重建事实 | `task reconcile [--reason ...] [--evidence ...]` | 只读锁表与审计事件；缺证据者进入隔离 |
 
-配置键（`.orchestration/config.json`，无内置默认、只在声明了资源的任务上读取）：`resource_lease_ttl`、`resource_reclaim_grace`。缺失或非法时派发被拒绝，并指名要修的键。
+历史 `v2.0.0` 配置键（`.orchestration/config.json`，主线不再读取）：`resource_lease_ttl`、`resource_reclaim_grace`。
 
 ## 4. 合并门 G1–G6
 
@@ -265,7 +265,7 @@ PLANNED → READY → DISPATCHED/IN_PROGRESS → TASK_VERIFIED → INTEGRATED �
 - 批次交付允许一个批次只开一个最终 PR / 做一次合并；合并前必须在该批次最终 head 上通过必需检查与批次审查（2.2、4.2 节），一个批次 PR 可以包含多个任务 ID。不得用逐任务 PR 的旧规则否定批次交付，也不得用批次合并跳过单任务验收。
 - 只有 Master 可以按 `AGENTS.md` 的角色分工作出并执行合并决定（`github` 例如平台合并按钮 / `gh pr merge`；具体策略由项目配置决定）。作出决定前，Master 在任务载体记录适用授权的来源和范围，并核对授权仍有效、已解决必须升级的事项、适用的审查及平台门禁已在当前 head 通过。有效常设授权在其范围内可跨会话复用。执行者不得自批自合。
 - 合并前备份或确认可恢复；遇到冲突不自动覆盖他人 / 主分支内容。
-- 合并后运行 `docs/PROJECT.md` 指定的验证命令，保存日志与退出码；全部通过后转 `VERIFIED`。无条件集合是快速测试 + 完整回归 + 静态检查；`backup` 不是无条件项，按 `docs/PROJECT.md` 的「归档备份（条件项）」执行：`.orchestration/state.sqlite3` 存在时必须运行 `python scripts/orchestrator.py backup`，缺库时按维护写入边界拒绝、不得 `init`，合并后验证记 `NOT_APPLICABLE: archive absent`，不计为失败。只有 `verification_profile` 精确为 `risk_pilot` 且调用者显式证明变更为 L0 时，才可以省略完整回归，`validate_kit` 与 `py_compile` 仍必须执行。证明缺失、语义标记为真或路径命中编排器 / `kit/orchestration.md` / CI / `PROJECT.md` / `PLAN.md` / `AGENTS.md` / `editions/` / `scripts/` / `release/` / `templates/` 时不得省略。
+- 合并后运行 `docs/PROJECT.md` 指定的验证命令，保存日志与退出码；全部通过后转 `VERIFIED`。默认合并后集合是快速测试 + 完整回归 + 静态检查（原 `.orchestration/state.sqlite3` 的 `backup` 步骤已随 `scripts/orchestrator.py` 删除而退场，合并后不再要求或执行 `backup`）。只有 `verification_profile` 精确为 `risk_pilot` 且调用者显式证明变更为 L0 时，才可以省略完整回归，`validate_kit` 与 `py_compile` 仍必须执行。证明缺失、语义标记为真或路径命中 `kit/orchestration.md` / CI / `PROJECT.md` / `PLAN.md` / `AGENTS.md` / `editions/` / `scripts/` / `release/` / `templates/` 时不得省略。
 - 批次交付同样要求合并后验证：只有验证通过后才把批次内任务逐个标记 `VERIFIED`；不得把 `INTEGRATED` / `PREPARED` 写成 `VERIFIED`。批次 PR 的描述与证据见 `editions/github/pr-template.md`。
 - 合并成功与分支清理分开记账。清理失败不能触发重复合并。
 - 默认最多 3 轮审查—修复往返。达到上限仍未通过时转 `BLOCKED`，Master 可在既有项目范围和授权内决定拆分或取消，并记录理由。需要改变项目范围、方向或涉及其他须由所有者决定的事项时，进入 `NEEDS_HUMAN_DECISION`。
@@ -440,9 +440,9 @@ python3 scripts/delivery_risk.py --repo PATH --base REF --head REF [--json]
 
 - [ ] `docs/PROJECT.md` 中不再有未处理的 `FILL_IN`。
 - [ ] `edition` 取值为 `github`；缺失或非法时引导流程会停止并报错，而不是猜测；`local` 得到明确的“已退场 + 固定 v2.0.0 / 迁移”指引且不写入任何状态。
-- [ ] 底座只由 `docs/PROJECT.md` 的 `edition` 决定；`.orchestration/config.json` 里即使残留 `edition` 键也不影响路由（`config show` 标注为 ignored）。
-- [ ] `edition` 缺失、为空、非法字符串、类型错误或文件不可读时，调度命令（`task add` / `ready` / `dispatch` / `status` / `workspace` / `amend` / `unlock`）以非零退出并报出实际值与修复位置；`init`、`backup`、`config show`、`task list`、`task show` 仍可用。
-- [ ] 声明 `github` 时本地 CLI 拒绝调度并把下一步指向 Issue / PR，不冒充已支持 `github` 调度；`retry_cap` 的非法回退默认 `3` 语义未被牵连改变。
+- [ ] 底座只由 `docs/PROJECT.md` 的 `edition` 决定，不存在“缺省底座”；历史残留的 `.orchestration/` 目录不参与路由。
+- [ ] `edition` 缺失、为空、非法字符串、类型错误或文件不可读时，`python scripts/validate_kit.py` 与 `python scripts/validate_kit.py --init-plan` 均以非零退出并报出实际值与修复位置，不写入任何状态。
+- [ ] `scripts/orchestrator.py` 已退场删除；任务调度只通过 GitHub Issue / PR 进行，`--init-plan` 只从 `templates/plan.md` 初始化 `docs/PLAN.md` 且不创建 `.orchestration/` 状态。
 - [ ] 当前会话只使用一个底座；没有同时读写任务库与 Issue 的双写路径。
 - [ ] 新 Master 上下文仅根据当前底座载体、Git 状态和证据记录恢复任务、活动锁、修复轮次与阻塞原因。
 - [ ] 载体不可读 / 不可达时停止调度，而非从聊天记忆猜测。

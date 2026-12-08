@@ -6,7 +6,7 @@
 
 **把「需求 → 任务 → 执行 → 独立审查 → 合并 → 验证」固化成一条可执行、可核验的流程。**
 
-它由两部分组成：一份与任务载体解耦的核心契约，以及当前唯一受支持的 `github` 底座。核心契约规定谁可以做什么、任务如何流转、合并前必须过哪些门、什么才算证据；底座只决定任务状态写到哪里、证据从哪里取。配套的 Python 脚本负责计划初始化、只读归档维护、结构自检与打包，全部只用标准库。
+它由两部分组成：一份与任务载体解耦的核心契约，以及当前唯一受支持的 `github` 底座。核心契约规定谁可以做什么、任务如何流转、合并前必须过哪些门、什么才算证据；底座只决定任务状态写到哪里、证据从哪里取。配套的 Python 脚本负责计划初始化、结构自检与打包，全部只用标准库。
 
 目标是成为**通用软件项目的启动与推进工具**：因此自检覆盖必需文件、底座结构、治理概念与相对链接，配置允许按项目调整范围、验证命令、重试上限与私有目录，而不是把某一类项目的假设写死。
 
@@ -56,7 +56,7 @@
 
 **第 2 步 · 选底座并初始化**：
 
-> 编辑 docs/PROJECT.md：这是待填模板，把所有 FILL_IN 换成实际内容，edition 填 github。然后运行初始化，生成 docs/PLAN.md，把 config show 的完整输出给我看。
+> 编辑 docs/PROJECT.md：这是待填模板，把所有 FILL_IN 换成实际内容，edition 填 github。然后运行 `validate_kit.py --init-plan` 生成 docs/PLAN.md，并运行结构自检把完整输出给我看。
 
 使用 `github` 底座时，按第 4 节路径一中的 GitHub 初始化步骤生成设计计划。
 
@@ -125,8 +125,8 @@
 | 话术（对 Agent 说） | Agent 执行的命令 | 预期证据 |
 | --- | --- | --- |
 | "把套件装进我的项目…" | 从 Releases 下载发行包并解压，把包内顶层目录（`AgentOrch-<X.Y>/` 或 `agentorch-YYYYMMDD/`）内容复制到项目根 | 顶层目录清单：`scripts/`、`editions/`、`templates/`、`docs/PROJECT.md` 等 |
-| "编辑 docs/PROJECT.md…然后初始化设计计划" | 编辑 `docs/PROJECT.md`（`edition: github`）；`uv run python scripts/orchestrator.py init-plan` | 退出码 0；输出含 `Created docs/PLAN.md from templates/plan.md`（已存在时 `kept unchanged`） |
-| "把 config show 的完整输出给我看" | `uv run python scripts/orchestrator.py config show` | 退出码 0；`edition = github`、来源为 `docs/PROJECT.md` |
+| "编辑 docs/PROJECT.md…然后初始化设计计划" | 编辑 `docs/PROJECT.md`（`edition: github`）；`uv run python scripts/validate_kit.py --init-plan` | 退出码 0；输出含 `Created docs/PLAN.md from templates/plan.md`（已存在时 `kept unchanged`） |
+| "检查项目配置是否填完" | `uv run python scripts/validate_kit.py --project-ready` | 退出码 0；无 `FILL_IN` 占位符且 `edition` 为 `github` |
 | "创建并登记第一个任务" | `gh issue create --title … --body-file …`，在正文写入完整任务包；开工前写入 `ORCH-TASK-REGISTRY` 登记块 | Issue 编号与 URL；登记块含 `status` / `locked_paths` / `branch` / `head_sha` |
 | "检查是否有路径冲突" | `gh pr list --state open --json number,headRefName,files` | 开放 PR 列表；与本次 `locked_paths` 相交即为冲突，派发失败 |
 | "运行结构自检并告诉我退出码" | `uv run python scripts/validate_kit.py` | 退出码 0；`Kit validation passed (… required files checked; …)` |
@@ -149,19 +149,18 @@ cp -r /tmp/agentorch-kit/AgentOrch-2.0.0/. your-project/ && cd your-project
 ### 3.2 最小命令序列
 
 ```bash
-uv run python scripts/orchestrator.py init-plan
-uv run python scripts/orchestrator.py config show
+uv run python scripts/validate_kit.py --init-plan
 gh issue create --title "建立项目骨架" --body-file .github/task-body.md
 uv run python scripts/validate_kit.py
 uv run python -m unittest discover -s tests
 ```
 
-`init-plan` 只生成 `docs/PLAN.md`（已存在时不覆盖），不会创建任何任务库；任务载体是 GitHub Issue，`task add` / `ready` / `dispatch` 等本地调度命令在本主线一律拒绝执行并指向 Issue / PR。
+`validate_kit.py --init-plan` 只生成 `docs/PLAN.md`（已存在时不覆盖），不会创建任何 `.orchestration/` 任务库；旧本地调度器 `scripts/orchestrator.py` 已退场删除（#321），任务载体全部为 GitHub Issue / PR。
 
 `docs/PROJECT.md` 中的 `edition` 只能写 `github`，值要单独成行、不要追加其它文字。旧格式报错示例（退出码 1）：
 
 ```text
-ERROR: docs/PROJECT.md: key `edition` has unsupported value 'local' in <项目根>/docs/PROJECT.md; edition `local` is not supported by this kit: ...
+ERROR: docs/PROJECT.md: key `edition` is 'local'; edition `local` is not supported by this kit: ...
 ```
 
 ## 4. 三条落地路径
@@ -173,31 +172,31 @@ ERROR: docs/PROJECT.md: key `edition` has unsupported value 'local' in <项目�
 目标：从一句想法走到项目章程、首批任务与第一个可运行切片。
 
 1. 按第 3 节把套件放入空目录，`docs/PROJECT.md` 填 `edition: github`。
-2. 运行 `uv run python scripts/orchestrator.py init-plan` 与 `uv run python scripts/orchestrator.py config show`：`init-plan` 会从 `templates/plan.md` 复制出 `docs/PLAN.md`，先在这份**设计目标**文件里写清问题、目标、原则、边界与全局验收，再确认 `edition = github`。需要阶段计划时把 `templates/implementation-plan.md` 复制到 `docs/`，在那里写阶段目标、任务顺序与状态。
+2. 运行 `uv run python scripts/validate_kit.py --init-plan`：`--init-plan` 会从 `templates/plan.md` 复制出 `docs/PLAN.md`，先在这份**设计目标**文件里写清问题、目标、原则、边界与全局验收，同时校验 `edition = github`。需要阶段计划时把 `templates/implementation-plan.md` 复制到 `docs/`，在那里写阶段目标、任务顺序与状态。
 3. 在 Master Agent 会话中加载 [editions/github/master.md](../editions/github/master.md)，按提示词澄清目标、产出章程、拆出 1–3 个最小任务。
 4. 若想法本身还很模糊，先走 [templates/project-charter.md](../templates/project-charter.md) 的章程引导流程，再进入任务拆解。
 
 #### GitHub 项目初始化设计计划
 
-在套件的 `docs/PROJECT.md` 中明确写入 `` - `edition`: `github` ``，然后用 `init-plan` 生成设计计划。这个入口适用于新项目，也适用于需要补齐设计计划的已有 GitHub 项目。
+在套件的 `docs/PROJECT.md` 中明确写入 `` - `edition`: `github` ``，然后用 `validate_kit.py --init-plan` 生成设计计划。这个入口适用于新项目，也适用于需要补齐设计计划的已有 GitHub 项目。
 
 平铺安装使用下列命令，工作目录为项目根目录。
 
 ```bash
-python scripts/orchestrator.py init-plan
+python scripts/validate_kit.py --init-plan
 ```
 
 隔离安装使用下列命令，工作目录为宿主仓库根目录。
 
 ```bash
-python agentorch/scripts/orchestrator.py --layout isolated init-plan
+python agentorch/scripts/validate_kit.py --init-plan
 ```
 
 首次生成会在 `docs/` 中暂存 `templates/plan.md` 的完整字节，成功后仅新增 `docs/PLAN.md`，并输出 `Created docs/PLAN.md from templates/plan.md`。计划已存在时输出 `kept unchanged`。这两种结果的退出码均为 0。任务记录使用 GitHub Issue 和 PR。
 
-缺少有效的 GitHub 底座声明、模板缺失或路径不可写时，命令打印诊断并以退出码 1 结束。生成前发现历史根 `PLAN.md` 时，按第 10.6 节的提示迁移，退出码也是 1。
+缺少有效的 GitHub 底座声明、模板缺失、目标为符号链接或路径不可写时，命令打印诊断并以退出码 1 结束。生成前发现历史根 `PLAN.md` 时，按第 10.6 节的提示迁移，退出码也是 1。
 
-`init` 与 `init-plan` 在本主线是同一件事：只生成 `docs/PLAN.md`，不创建任务库。生成设计计划后，按 [GitHub 底座手册](../editions/github/master.md) 准备项目章程和 Issue。旧 `local` 安装固定使用 Release `v2.0.0`，本主线不为它初始化任务库。
+原 `scripts/orchestrator.py init` / `init-plan` 已于 #321 并入 `validate_kit.py --init-plan` 并删除旧调度器：只生成 `docs/PLAN.md`，不创建 `.orchestration/` 任务库。生成设计计划后，按 [GitHub 底座手册](../editions/github/master.md) 准备项目章程和 Issue。旧 `local` 安装固定使用 Release `v2.0.0`，本主线不为它初始化任务库。
 
 ### 路径二：接入已有仓库
 
@@ -241,9 +240,8 @@ python agentorch/scripts/orchestrator.py --layout isolated init-plan
 │   └── github/                        # github 增量：Issue / PR 模板、登记块、启动提示词
 ├── templates/                         # 任务包、设计契约与决策日志、阶段收口审计、审查清单等可复制模板
 ├── scripts/
-│   ├── orchestrator.py                # 计划初始化与只读归档维护 CLI（不再调度）；旧任务库只在 v2.0.0 上可写
+│   ├── validate_kit.py                # 结构 / 概念 / 链接自检与计划初始化（--init-plan），同时是发布清单
 │   ├── report_metrics.py              # 只读指标报告：事件样本 → 七项指标（人类摘要 / JSON）
-│   ├── validate_kit.py                # 结构 / 概念 / 链接自检，同时是发布清单
 │   ├── check_drift.py                 # 生成 MANIFEST.json + 下游只读漂移诊断
 │   └── build_release.py               # 发布构建（仅仓库内，不随包发布）
 ├── tests/                             # 套件自检与 CLI 的单元测试
@@ -273,54 +271,21 @@ python agentorch/scripts/orchestrator.py --layout isolated init-plan
 
 分发包里的这份文件是待填模板；也可以参考 [templates/project.md](../templates/project.md)。
 
-### 6.2 运行时配置：`.orchestration/config.json`
+### 6.2 计划初始化与底座检查边界（原 `orchestrator.py` 已退场）
 
-由 `uv run python scripts/orchestrator.py init` 创建，**只描述本地 CLI 的运行参数**；它不决定底座，也不存在“缺省底座”。底座只看 6.1 的 `edition`。
+原 `scripts/orchestrator.py` 与 `.orchestration/config.json` 运行时配置已随 SQLite 本地调度器一并从主线删除（#321；历史 `local` 安装仍以 Release `v2.0.0` 为准）。底座的**唯一权威来源**是 6.1 节的 `docs/PROJECT.md` `edition` 键，不存在“缺省底座”。
 
-| 键 | 允许值 / 默认 | 作用 |
-| --- | --- | --- |
-| `retry_cap` | 整数 ≥ 1，默认 `3` | 审查—修复往返上限；达到上限仍未通过则转 `BLOCKED` |
-| `local_dir` | 非空字符串，默认 `.local` | 本机私有目录的位置 |
-| `resource_lease_ttl` | 整数 1–604800（秒），**无默认** | 具名资源锁的租约时长；任务声明了资源但此项缺失 / 非法时**拒绝派发** |
-| `resource_reclaim_grace` | 整数 0–86400（秒），**无默认** | 过期锁的回收冷却期；`task reclaim` 在冷却期内一律拒绝 |
+- `edition` 缺失、为空、非法字符串（如 `GITHUB`、`cloud`）、类型错误（如 `1`、`true`）、重复声明或文件不可读时，`validate_kit.py` 与 `validate_kit.py --init-plan` 均失败关闭（退出码 1）并报出实际值与修复位置（文件 + 键名），不写入任何状态。
+- 历史仓库残留的 `.orchestration/` 目录按只读归档对待，套件脚本不读不写、也不再执行本地 `backup`。
 
-**非法值的处理分两类，不要混淆**：
-
-- `retry_cap` / `local_dir`：文件缺失、键缺失、类型错误、取值非法或 JSON 损坏时**静默回落到内置默认**，既有本地库行为不变。
-- `edition`：只在 `docs/PROJECT.md` 中读取。缺失、为空、非法字符串（如 `GITHUB`、`cloud`）、类型错误（如 `1`、`true`）、重复声明或文件不可读时**阻断调度**，诊断给出实际值与修复位置（文件 + 键名）。`config.json` 里残留的 `edition` 键只作为历史记录，`config show` 会标注 `legacy key is ignored`，不参与路由。
-- `resource_lease_ttl` / `resource_reclaim_grace`：**不回落默认值**。只有声明了资源的任务才读取它们，缺失或非法时派发失败并指名该键；未声明资源的任务完全不读这两项，行为与之前一致。
-
-查看每个键的生效值与来源：
-
-```bash
-uv run python scripts/orchestrator.py config show
-```
-
-`source` 为 `config.json` 表示来自运行时文件，为 `default` 表示回落到内置默认；`edition` 的来源固定是 `docs/PROJECT.md`。示例（合法运行时覆盖 + 合法 `github` 声明）：
-
-```text
-Config file: <项目根>\.orchestration\config.json
-  retry_cap  = 5          (source: config.json)
-  local_dir  = .private   (source: config.json)
-  edition    = github     (source: docs/PROJECT.md)
-Edition is selected only by `edition` in <项目根>\docs/PROJECT.md; config.json holds local CLI runtime parameters (retry_cap, local_dir) and never selects an edition.
-Edit .orchestration/config.json to change retry_cap or local_dir; invalid values there fall back to defaults.
-```
-
-`edition` 缺失或非法时，`config show` 仍打印运行参数，同时把诊断写到 stderr 并以退出码 1 结束。
-
-#### 底座与命令支持矩阵
+#### 底座与入口支持矩阵
 
 | 命令 | `edition: github` | `edition: local`（已退场） | `edition` 缺失 / 非法 |
 | --- | --- | --- | --- |
-| `init` / `init-plan` | 可用（只生成 `docs/PLAN.md`，不建任务库） | 拒绝，并给出固定 `v2.0.0` / 迁移指引 | 拒绝，并给出诊断与修复位置 |
-| `backup` | 可用；仅当归档库已存在时运行，缺库拒绝且不 `init` | 可用（维护既有归档，不调度） | 可用（维护既有归档，不调度） |
-| `config show` | 可用，退出码 0 | stdout 仍打印运行参数并把 `edition` 显示为 `(invalid)`，stderr 打印 `ERROR:` + `local` 退场指引，退出码 1 | 打印诊断，退出码 1 |
-| `task list` / `task show` | 可用（只读归档；库不存在时报错） | 可用（只读归档，不调度） | 可用（只读归档，不调度） |
-| `task add` / `ready` / `dispatch` / `status` / `workspace` / `amend` / `unlock` | 拒绝，并给出 Issue / PR 指引 | 拒绝，并给出固定 `v2.0.0` / 迁移指引 | 拒绝，并给出实际值与修复位置 |
-| `task resources` / `renew` / `reclaim` / `reconcile` | 拒绝，并给出 Issue / PR 指引 | 拒绝，并给出固定 `v2.0.0` / 迁移指引 | 拒绝，并给出实际值与修复位置 |
+| `python scripts/validate_kit.py --init-plan` | 可用（仅复制 `templates/plan.md` → `docs/PLAN.md`，不建 `.orchestration/`） | 拒绝（退出码 1），给出固定 `v2.0.0` / 迁移指引，零写入 | 拒绝（退出码 1），给出诊断与修复位置，零写入 |
+| `python scripts/validate_kit.py` | 校验套件与仓库结构，退出码 0 | 报错退出（退出码 1） | 报错退出（退出码 1） |
 
-`github` 底座的调度由 Issue / PR 承载：新建任务按 [editions/github/issue-template.md](../editions/github/issue-template.md) 写 Issue，执行按 [editions/github/execution.md](../editions/github/execution.md) 推进。本地 CLI **不**声称支持任何底座的调度，也不会把状态写进本地库；`backup` 的维护写入边界不变（仅在归档库已存在时写一致性副本，缺库拒绝，不 `init`）。
+`github` 底座的任务登记与调度全部由 Issue / PR 承载：新建任务按 [editions/github/issue-template.md](../editions/github/issue-template.md) 写 Issue，执行按 [editions/github/execution.md](../editions/github/execution.md) 推进。
 
 ### 6.3 私有目录：`.local/`
 
@@ -347,22 +312,12 @@ Reviewer 能否算“独立”，只认当前 scope 的 Agent 注册表（`.loca
 
 ### 6.5 具名资源锁（可选，语义见 `docs/design/resource-locks.md`）
 
-路径锁只能回答“两个任务是否改同一批文件”。测试数据库、共享构建机、端到端测试槽这类**不落在文件上**的独占需求，用可选具名资源锁表达：任务声明显式资源集合，派发时与路径锁一起判定，两者都通过才可派发。语义（冲突矩阵、原子集合获取、租约与恢复、底座边界、故障场景）**只在仓库中的 `docs/design/resource-locks.md` 定义**（该目录不随发行包发布），本节只列命令。
+路径锁只能回答“两个任务是否改同一批文件”。测试数据库、共享构建机、端到端测试槽这类**不落在文件上**的独占需求，用可选具名资源锁表达：任务声明显式资源集合，派发时与路径锁一起判定，两者都通过才可派发。语义（冲突矩阵、原子集合获取、租约与恢复、底座边界、故障场景）**只在仓库中的 `docs/design/resource-locks.md` 定义**（该目录不随发行包发布）。
 
-```bash
-uv run python scripts/orchestrator.py task add --id TASK-0002 --title "跑集成测试" --paths tests/ --acceptance "集成测试通过" --resources db:test/mysql-main:exclusive svc:build/win-01:shared:600
-uv run python scripts/orchestrator.py task dispatch TASK-0002 --holder "$ORCH_HOLDER" --evidence "issue #12 comment"
-uv run python scripts/orchestrator.py task resources      # 资源 / 模式 / 状态 / 租约 / 持有者 / 阻塞效果
-uv run python scripts/orchestrator.py task show TASK-0002 # 本任务的资源锁与最近阻塞原因
-```
-
-- **不声明就不参与**：不带 `--resources` 的任务与之前完全一致，行为、报错文案、锁表都不变。
-- **声明了就整批取得**：一次派发是一笔事务，任一资源冲突则整批失败，不会留下半套锁；失败返回会给出冲突资源、占用方任务与持有者、占用方模式与租约，以及可执行的下一步。
-- **只有 `VERIFIED` / `CANCELED` 自动释放**：`FAILED`、`BLOCKED`、需人工决策与状态未知都保持占用；租约到期只是转 `EXPIRED`，**仍然参与冲突判定**，不会被当成空闲。
-- **人工动作必须留痕**：`task unlock <ID> --resource <id> --reason <text> --force` 需要理由，非终局任务还需 `--authorized-by`；`task reclaim` 需要过期、冷却期已过和证据引用；两者都会写审计事件。强制解锁后原任务再续租会得到 `LOCK_NOT_HELD`。
-- **恢复不靠记忆**：`task reconcile` 只读锁表与审计事件重建事实，缺事件、持有者不可定位、任务需人工决策的记录进入隔离（`QUARANTINED`），既不当有效持有，也不当空闲。
-- **配置**：声明资源前在 `.orchestration/config.json` 显式写入 `resource_lease_ttl` 与 `resource_reclaim_grace`（见 6.2），没有内置默认值。
-- **底座边界**：`github` 只有 Issue 登记块里的协作性占用（可选 `locked_resources`），检查与写入之间存在 TOCTOU 窗口，**不得表述为“原子锁”或“并发已保证”**。详见契约第 7 节；历史 `local` 的原子性只在 Release `v2.0.0` 上成立，不适用于本主线。
+- **底座边界（现行 `github`）**：`github` 底座通过 Issue `ORCH-TASK-REGISTRY` 登记块的可选 `locked_resources` 字段协作记录占用，检查与写入之间存在 TOCTOU 窗口，**不得表述为“原子锁”或“并发已保证”**。详见契约第 7 节。
+- **不声明就不参与**：未声明资源的任务行为不变。
+- **只有 `VERIFIED` / `CANCELED` 才释放**：`FAILED`、`BLOCKED`、需人工决策与状态未知都保持占用；过期不等于空闲。
+- **历史 `v2.0.0` `local` CLI**：本地 SQLite 原子集合锁命令（`task add --resources` / `task dispatch` / `task resources` / `task unlock` / `task reclaim` / `task reconcile`）及 `.orchestration/config.json` 的 `resource_lease_ttl` / `resource_reclaim_grace` 键仅存在于已退场的 Release `v2.0.0`，不适用于主线。
 
 ## 7. 自检
 
@@ -372,14 +327,14 @@ uv run python scripts/orchestrator.py task show TASK-0002 # 本任务的资源�
 uv run python scripts/validate_kit.py
 uv run python scripts/validate_kit.py --project-ready
 uv run python -m unittest discover -s tests
-uv run python -m py_compile scripts/orchestrator.py scripts/validate_kit.py scripts/report_metrics.py scripts/check_drift.py scripts/build_release.py scripts/run_delivery_scenarios.py scripts/update_agentorch/*.py scripts/self_improvement/*.py
+uv run python -m py_compile scripts/validate_kit.py scripts/report_metrics.py scripts/check_drift.py scripts/build_release.py scripts/run_delivery_scenarios.py scripts/update_agentorch/*.py scripts/self_improvement/*.py
 uv run python scripts/run_delivery_scenarios.py --json
 uv run python scripts/report_metrics.py --gold-sample --since 2026-01-01 --until 2026-02-01 --json
 ```
 
 `validate_kit.py` 检查：
 
-- **131 项必需文件**是否齐全（`REQUIRED` 列表同时是发布包清单，只有一份来源；`editions/local/` 已随 local 底座退场移除）。
+- **129 项必需文件**是否齐全（`REQUIRED` 列表同时是发布包清单，只有一份来源；`editions/local/` 与 `scripts/orchestrator.py` / `tests/test_orchestrator.py` 均已随 local 底座与本地调度器退场移除）。
 - **合约模板是否仍问对问题**：`templates/design.md`、`templates/milestone-audit.md`、`templates/contract-decision-log.md` 的必备章节缺一即失败，模板内的相对链接断链也失败（章节缺失会被静默当成“不需要回答”，因此单列一项检查）。
 - **能力登记与指标模板是否仍问对问题**：`templates/runtime-capability.md` 的身份 / 能力矩阵 / 扩展边界 / `UNKNOWN` 与重测 / 权限范围 / 证据与限制，以及 `templates/metrics.md` 的阅读规则 / 公共定义 / 指标定义 / 缺失与覆盖率 / 报告契约 / 金样本 / 限制，缺章节同样失败。
 - **发行包清单是否自洽**：根目录存在 `MANIFEST.json`（发行包内）时，校验其结构、分类、路径可解析与 `REQUIRED` 集合一致；SHA-256 与大小在纯净包与上游 checkout 严格比较，在下游项目只校验结构（见下方“三种树”）。仓库根目录没有该文件，检查自动跳过，不误报。
@@ -507,7 +462,7 @@ uv run python scripts/check_drift.py <项目根> --json   # stdout 只有 JSON�
 
 | 类别 | 含义 | 命中时算 drift？ |
 | --- | --- | --- |
-| `core` | 根目录契约与入口（`AGENTS.md`、`kit/orchestration.md`、`scripts/orchestrator.py` 等） | 缺失或被改动即 drift |
+| `core` | 根目录契约与入口（`AGENTS.md`、`kit/orchestration.md`、`scripts/validate_kit.py` 等） | 缺失或被改动即 drift |
 | `edition` | `editions/<edition>/` 下的底座增量 | 缺失或被改动即 drift |
 | `template` | `templates/` 下的模板 | 缺失或被改动即 drift |
 | `project-profile` | 每项目文件（`docs/PROJECT.md`、`PLAN.md`（旧根位置）、`docs/PLAN.md`（1.4 起）、`DESIGN.md`）；安装后本来就该被填写 | 否，单独列出 |
@@ -527,7 +482,7 @@ uv run python scripts/check_drift.py <项目根> --json   # stdout 只有 JSON�
 
 ## 9. 版本与兼容
 
-> **2026-11-16 注记**：本节下方的版本记录保持原样；其中"CI 在 macOS / Windows 上运行"与"在每个 PR 上跑打包自检"的描述属于**变更前**的历史口径。自 2026-11-16 起 `.github/workflows/ci.yml` 为风险分层：`risk` 作业按真实 Diff 给出 `L0`–`L3`，`L0` 只跑定向结构检查，`L1` 跑完整 Ubuntu 检查但不跑发布打包，`L2` / `L3`、push 到 `main` 与 `workflow_dispatch` 才跑发布打包自检与 macOS / Windows；必需 context 仍是 `checks (Python 3.12)` 与 `checks (Python 3.13)`（见 7.1 节）。同一后续 HEAD 在已发布 2.0.0 之外新增 3 个随包文件（`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`templates/batch-delivery.md`），当前 `REQUIRED` 为 131 个（`editions/local/` 的两个文件随 local 退场移除，见 #280）；`tests/test_batch_delivery.py` 与 `tests/test_delivery_risk.py` 仍为仓库专属、不随包发布。2.0.0 已于 2026-11-15 发布；候选 3.0.0 尚未发布，3.0.0 的包内文件集合为 131 `REQUIRED` + `MANIFEST.json`（131 个 `REQUIRED` 已含 local 退场后的文件集合）。
+> **2026-11-16 注记（含 #321 同步）**：本节下方的版本记录保持原样；其中"CI 在 macOS / Windows 上运行"与"在每个 PR 上跑打包自检"的描述属于**变更前**的历史口径。自 2026-11-16 起 `.github/workflows/ci.yml` 为风险分层：`risk` 作业按真实 Diff 给出 `L0`–`L3`，`L0` 只跑定向结构检查，`L1` 跑完整 Ubuntu 检查但不跑发布打包，`L2` / `L3`、push 到 `main` 与 `workflow_dispatch` 才跑发布打包自检与 macOS / Windows；必需 context 仍是 `checks (Python 3.12)` 与 `checks (Python 3.13)`（见 7.1 节）。后续 #250 新增 3 个随包文件（`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`templates/batch-delivery.md`），#280 移除 `editions/local/` 的 2 个文件，#321 移除 `scripts/orchestrator.py` 与 `tests/test_orchestrator.py`，当前 `REQUIRED` 为 129 个；`tests/test_batch_delivery.py` 与 `tests/test_delivery_risk.py` 仍为仓库专属、不随包发布。2.0.0 已于 2026-11-15 发布；候选 3.0.0 尚未发布。
 
 - [VERSION.md](../VERSION.md) 记录套件名、支持底座、**Format version**（当前 `1.7`）与**对外 Release 版本**（当前候选 `3.0.0`，未发布；仅作记录）；格式变更时同步更新模板与校验清单。
 - **Format 版本与 Release 版本是两条序列，不要混读**：最新已发布的是 Release `2.0.0`（tag `v2.0.0`、资产 `AgentOrch-2.0.0.zip`，2026-11-15；已用真实资产复核哈希与隔离安装）。当前候选是 **Release `3.0.0`（未发布）**，`Format version` 仍为 `1.7`：`tag_matches_format('v3.0.0', '1.7')` 为假，所以只按历史规则判断的旧更新器（含 v1.7.0）会拒绝它；带显式兼容矩阵 `DECLARED_SUPPORTED_FORMATS = ('1.7',)` 的新更新器（含已发布的 v2.0.0）可在版本匹配层通过 `VERSION_MATCH`。`VERSION_MATCH` 通过不等于安装或升级成功：v2.0.0 更新器对 v3.0.0 的 PLAN / APPLY 实测都停在 `STOPPED_CONFLICT` / `HD-09`（`editions/local/` 的 2 个 `UPSTREAM_REMOVAL`），零写入并保留项目数据，人工迁移路径见 `docs/upgrade.md` 第 18 节。3.0.0 是 `local` 底座退场后的 GitHub-only MAJOR，包内文件集合 132 个（131 `REQUIRED` + `MANIFEST.json`），`format_version` 仍为 `1.7`。候选包已在候选 head 构建并通过自检 a–m（926,180 bytes，SHA256 `e94d04b5…b198`），全量回归 2473 tests 0 失败；详见 `release/README.md` §5.1.7。历史发布：`1.7.1` 是桥接发行（tag `v1.7.1`、资产 `AgentOrch-1.7.1.zip`），给已发布 v1.7.0 更新器用；上一个已发布版本是 Release `1.7.0`（tag `v1.7.0`、资产 `AgentOrch-1.7.0.zip`）。`1.7.0` 是 **Phase D 的功能发行**，同时把 `Format version` 从 `1.6` 升到 `1.7`：更新引擎的 `VERSION_MATCH` 要求 tag 的 major.minor 等于清单 `format_version`，`v1.7.0` 必须配 Format `1.7` 才会被接受；包内 118 个文件（117 `REQUIRED` + `MANIFEST.json`）。上一个正式发布是 Release `1.6.3`（tag `v1.6.3`、资产 `AgentOrch-1.6.3.zip`），它是 `1.6.2` 的补丁发行，包含 #99–#104 的路径冲突记账、`task amend --paths`、`check_scope.py` 与文档口径修复，Format 仍为 `1.6`；再往前是 Release `1.6.2`（tag `v1.6.2`、资产 `AgentOrch-1.6.2.zip`），它是 `1.6.1` 的补丁发行（#93 重复多值选项修复）；更早是 Release `1.6.1`（tag `v1.6.1`、资产 `AgentOrch-1.6.1.zip`），它是 `1.6.0` 的补丁发行（#85 下游包修复）；最早是 Release `1.6`（tag `v1.6`、资产 `AgentOrch-1.6.zip`），它同时把 `Format version` 从 `1.5` 升到 `1.6`（新增自我完善 / 安全更新资产，见 `release/README.md` §5.2）。`MANIFEST.json` 的 `format_version` 只由 `Format version:` 一行生成（`1.7`），`Release version` 行不参与解析；下游判断兼容性看 `format_version`。
@@ -550,7 +505,7 @@ uv run python scripts/check_drift.py <项目根> --json   # stdout 只有 JSON�
   - **配置自省**：`uv run python scripts/orchestrator.py config show` 可查看每个配置键的生效值与来源，便于定位缺省值与项目覆盖。
 - 纯 **Python 3 标准库**，**零第三方依赖**；不需要数据库服务、包管理器或构建步骤。
 - 已在 **Windows + Git Bash** 环境用 Python 3 验证；四条检查（三条登记检查 + 发布打包自检）另由 CI 在 `ubuntu-latest`（Python 3.12 / 3.13）、`macos-latest`（3.13）与 `windows-latest`（3.13）上运行（见 7.1）。真实安装器与用户桌面环境、其他 shell 会话与其余命令**未验证**，命令中的引号与路径写法可能需要调整。
-- `orchestrator.py` 只管理本地任务状态与路径锁，不启动模型、不写代码、不运行项目测试、不自动合并 Git 分支；这些动作由 Agent 按提示词执行，合并由 Master 决策。
+- 原 `scripts/orchestrator.py` 已于 #321 退场删除；套件脚本不启动模型、不写业务代码、不自动合并 Git 分支，所有任务状态由 GitHub Issue / PR 承载，合并由 Master 决策。
 - 若运行时无法真实完成 spawn / wait / collect（C1–C4 未全部通过），必须降级为多会话人工交接，不得声称已派发。
 
 上面每条版本变更对应的**旧项目迁移动作**见第 10 节：`edition` 旧格式行、旧 `PLAN.md` 台账、资源锁 TTL、旧包无 `MANIFEST.json`；1.4 新增第 10.6 节（根 `PLAN.md` 迁入 `docs/PLAN.md` 与图片规范）。
@@ -677,7 +632,6 @@ git rev-parse HEAD                       # 记录升级前 head，回退时要�
 ### 10.5 升级后一次性自检
 
 ```bash
-uv run python scripts/orchestrator.py config show    # 0：edition 不是 (invalid)
 uv run python scripts/validate_kit.py                # 0
 uv run python -m unittest discover -s tests          # 0
 uv run python scripts/check_drift.py .               # 0：已登记基线
@@ -700,7 +654,7 @@ uv run python scripts/check_drift.py .               # 0：已登记基线
 
   ```bash
   uv run python scripts/validate_kit.py                     # 0：不再报 legacy root PLAN.md
-  uv run python scripts/orchestrator.py init                # 输出 kept unchanged: <项目根>\docs\PLAN.md
+  uv run python scripts/validate_kit.py --init-plan         # 输出 kept unchanged: docs/PLAN.md
   ```
 
 - **图片规则**（写入 [AGENTS.md](../AGENTS.md) 第 8 条，本节只提醒）：图放 `docs/images/`、正文相对引用；**Agent 只在正文明确指向某图时才打开它，禁止批量读取 `docs/images/`**；**图文双写**——设计意图必须文字自足，每个图引用都要有相邻文字说明；`docs/images/` 随公开仓库公开、不随发行包发布，截图先脱敏。

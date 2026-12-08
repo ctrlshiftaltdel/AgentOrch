@@ -1,8 +1,9 @@
 """Tests for the post-merge verification profile (Issue #188).
 
 The default fixpoint is the full post-merge set: quick test, full regression
-and static check. The archive backup is conditional (required only while the
-task database exists), so it is not part of either automatic set. Only the
+and static check. There is no archive-backup step any more (the SQLite
+scheduler and its ``backup`` command were retired), so it must never appear in
+either automatic set. Only the
 exact ``verification_profile: risk_pilot`` value plus caller-supplied L0 proof
 may drop the full regression. Every test
 below either proves that reduction or proves that a missing / non-L0 / risky
@@ -26,8 +27,9 @@ from scripts import verification_profile as profile  # noqa: E402
 
 UNITTEST = 'python -m unittest discover -s tests'
 VALIDATE_KIT = 'python scripts/validate_kit.py'
+# The retired scheduler command: it must never come back into a verification set.
 BACKUP = 'python scripts/orchestrator.py backup'
-STATIC = 'python -m py_compile scripts/orchestrator.py scripts/validate_kit.py'
+STATIC = 'python -m py_compile scripts/validate_kit.py'
 
 
 def make_evidence(**overrides):

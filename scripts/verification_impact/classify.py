@@ -10,9 +10,10 @@ deliberately unused: the report is ``not_a_verification_result`` and
 ``shadow_only`` — never an approval, a READY, a ``VERIFIED``, an authorization
 or a skip instruction.
 
-Only the Python standard library is used. Path normalisation mirrors
-``scripts/orchestrator.py`` semantics on purpose but is reimplemented here so the
-tool never imports the scheduler or ``scripts/agent_selection/``.
+Only the Python standard library is used. Path normalisation keeps
+the semantics of the retired ``scripts/orchestrator.py`` (deleted in #321) on
+purpose and is implemented here so the tool never imports a scheduler or
+``scripts/agent_selection/``.
 """
 from __future__ import annotations
 
@@ -44,7 +45,8 @@ EDGE_KINDS = ("covers", "calls")
 REFERENCE_STATES = ("known", "unknown", "missing")
 
 # High-risk paths from contract §2. Any hit keeps coverage ``incomplete`` and a
-# subset may never replace the full caller snapshot.
+# subset may never replace the full caller snapshot. ``scripts/orchestrator.py``
+# was retired in #321; it stays listed so that reintroducing it is still high risk.
 HIGH_RISK_PATHS = frozenset({
     "scripts/orchestrator.py", "docs/PROJECT.md", "docs/PLAN.md", "AGENTS.md",
     "scripts/validate_kit.py", "scripts/build_release.py",
@@ -235,7 +237,7 @@ def _require_optional_str(value, pointer, maximum=200):
 
 
 def normalize_path(raw, pointer):
-    """Mirror scripts/orchestrator.py:normalize_path without importing it."""
+    """Normalise one caller path (semantics of the retired orchestrator, self-contained)."""
     if not isinstance(raw, str):
         raise ImpactError("schema_invalid", _pointer(pointer))
     text = raw.replace("\\", "/").strip()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static validation for the Agent-Orchestration kit (core + the github edition)."""
 from pathlib import Path
-import argparse, fnmatch, hashlib, importlib.util, json, os, posixpath, re, runpy, stat, sys
+import argparse, fnmatch, hashlib, importlib.util, json, os, posixpath, re, runpy, stat, sys, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 # Release package manifest. It exists only in a built package (the repository
@@ -52,7 +52,7 @@ REQUIRED = [
     'scripts/agent_selection/model_sources/snapshot.py',
     'scripts/agent_selection/model_sources/artificial_analysis.py',
     'scripts/batch_delivery.py', 'scripts/check_drift.py', 'scripts/check_scope.py',
-    'scripts/delivery_risk.py', 'scripts/orchestrator.py',
+    'scripts/delivery_risk.py',
     'scripts/report_metrics.py',
     'scripts/run_delivery_scenarios.py', 'scripts/validate_kit.py',
     'scripts/verification_profile.py',
@@ -102,7 +102,7 @@ REQUIRED = [
     'tests/self_improvement/test_registry.py',
     'tests/self_improvement/test_routing.py',
     'tests/test_check_scope.py',
-    'tests/test_orchestrator.py', 'tests/test_release_drift.py',
+    'tests/test_release_drift.py',
     'tests/test_report_metrics.py', 'tests/test_run_delivery_scenarios.py',
     'tests/test_update_entry.py', 'tests/test_validate_kit.py',
     'tests/update_agentorch/__init__.py', 'tests/update_agentorch/support.py',
@@ -2034,13 +2034,198 @@ def validate_kit(root=ROOT, project_ready=False):
     return errors, len(samples)
 
 
+# --- --init-plan: seed docs/PLAN.md from templates/plan.md -------------------
+# The former `scripts/orchestrator.py init-plan` capability. `docs/PLAN.md` is the
+# plan of record (the design-goal authority), `templates/plan.md` is only the seed
+# that is copied once. A root-level `PLAN.md` is the legacy (<=1.3) location: it is
+# never touched and, while it exists, `docs/PLAN.md` is never seeded, so the design
+# goals keep a single authority. Every path is relative to the kit root.
+INIT_PLAN_TARGET = 'docs/PLAN.md'
+INIT_PLAN_LEGACY = 'PLAN.md'
+INIT_PLAN_TEMPLATE = 'templates/plan.md'
+INIT_PLAN_PROJECT = 'docs/PROJECT.md'
+INIT_PLAN_EDITIONS = ('github',)
+INIT_PLAN_LEGACY_EDITIONS = ('local',)
+INIT_PLAN_EDITION_LINE = re.compile(
+    r'^\s*[-*]\s*`?edition`?\s*[:：]\s*(?P<value>.*)$', re.M)
+INIT_PLAN_LEGACY_EDITION_GUIDANCE = (
+    'edition `local` is not supported by this kit: the mainline and every '
+    'next-generation install package provide the `github` edition only, and the '
+    'SQLite task scheduler has been retired. Nothing was written. To keep an existing '
+    'local install running, stay on the verified Release v2.0.0 (tag v2.0.0) and do '
+    'not upgrade this kit. To move forward, run the one-time approved local -> github '
+    'migration in kit/orchestration.md section 6, then set "- `edition`: github" in '
+    'docs/PROJECT.md.'
+)
+
+
+class InitPlanError(RuntimeError):
+    """`--init-plan` cannot proceed safely; nothing was written."""
+
+
+def init_plan_edition(root):
+    """Return the edition declared in <root>/docs/PROJECT.md or raise InitPlanError.
+
+    The key is the only authority for edition selection. A missing file, a missing
+    or duplicated key, an empty value, a retired value or an unsupported value
+    fails closed before anything is written. Nothing falls back to a default.
+    """
+    path = Path(root) / INIT_PLAN_PROJECT
+    try:
+        text = path.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        raise InitPlanError(
+            f'{INIT_PLAN_PROJECT}: file not found; add the key `edition` with value '
+            'github') from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise InitPlanError(
+            f'{INIT_PLAN_PROJECT}: cannot read the file ({exc}); repair it so its '
+            '`edition` key is readable') from None
+    matches = list(INIT_PLAN_EDITION_LINE.finditer(text))
+    if not matches:
+        raise InitPlanError(
+            f'{INIT_PLAN_PROJECT}: missing required key `edition`; add one line '
+            '"- `edition`: github"')
+    if len(matches) > 1:
+        lines = ', '.join(str(text.count('\n', 0, m.start()) + 1) for m in matches)
+        raise InitPlanError(
+            f'{INIT_PLAN_PROJECT}: key `edition` is declared {len(matches)} times '
+            f'(lines {lines}); keep exactly one declaration')
+    raw = matches[0].group('value').strip()
+    value = raw.strip('`').strip()
+    if not value:
+        raise InitPlanError(
+            f'{INIT_PLAN_PROJECT}: key `edition` is empty; the only allowed value is '
+            'github')
+    if value in INIT_PLAN_LEGACY_EDITIONS:
+        raise InitPlanError(
+            f'{INIT_PLAN_PROJECT}: key `edition` is {value!r}; '
+            f'{INIT_PLAN_LEGACY_EDITION_GUIDANCE}')
+    if value not in INIT_PLAN_EDITIONS:
+        raise InitPlanError(
+            f'{INIT_PLAN_PROJECT}: key `edition` has unsupported value {raw!r}; the '
+            'only allowed value is github (write the value alone, with no extra text)')
+    return value
+
+
+def _init_plan_file_exists(root, relative):
+    """Check a plan path without accepting a directory or a redirected path."""
+    root = Path(root)
+    path = root / relative
+    if path.resolve() != root.resolve() / relative:
+        raise InitPlanError(f'{relative} must not use a linked path')
+    try:
+        entry = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(entry.st_mode):
+        raise InitPlanError(f'{relative} is not a regular file')
+    return True
+
+
+def _init_plan_publish(target, data):
+    """Stage the whole file, then publish it without replacing an existing plan."""
+    target = Path(target)
+    staged = tempfile.NamedTemporaryFile(
+        dir=target.parent, prefix='.PLAN.', suffix='.tmp', delete=False)
+    try:
+        with staged:
+            staged.write(data)
+        try:
+            if os.name == 'nt':
+                # On Windows rename raises FileExistsError for an occupied target.
+                os.rename(staged.name, target)
+            else:
+                os.link(staged.name, target)
+        except FileExistsError:
+            raise
+        except OSError as exc:
+            method = 'a same-directory rename' if os.name == 'nt' else 'a hard link'
+            raise InitPlanError(
+                f'Could not publish {INIT_PLAN_TARGET} using {method}: {exc}') from exc
+    finally:
+        Path(staged.name).unlink(missing_ok=True)
+
+
+def _init_plan_kept():
+    print(f'PLAN.md already present, kept unchanged: {INIT_PLAN_TARGET}')
+    print('Next: judge task direction from the design goals in docs/PLAN.md; '
+          'templates/plan.md is only the initial copy.')
+    return 'kept'
+
+
+def init_plan(root):
+    """Seed <root>/docs/PLAN.md from templates/plan.md exactly once.
+
+    Returns 'created', 'kept', 'legacy-present' or 'template-missing'. An existing
+    docs/PLAN.md is never overwritten (that would destroy the owner's plan). A
+    legacy root PLAN.md blocks seeding and is never touched. Directories,
+    symlinks and any redirected plan or template path raise InitPlanError, and the
+    new file is published exclusively and completely, so an interrupted copy
+    leaves no partial docs/PLAN.md.
+    """
+    root = Path(root)
+    target = root / INIT_PLAN_TARGET
+    legacy = root / INIT_PLAN_LEGACY
+    if _init_plan_file_exists(root, INIT_PLAN_TARGET):
+        return _init_plan_kept()
+    if legacy.exists() or legacy.is_symlink():
+        print(f'Legacy root PLAN.md found; docs/PLAN.md not created: {INIT_PLAN_LEGACY}')
+        print('Next: keep a single design-goal authority — run `git mv PLAN.md '
+              'docs/PLAN.md` (create docs/ first if needed), then rerun '
+              '`validate_kit.py --init-plan`.')
+        return 'legacy-present'
+    if not _init_plan_file_exists(root, INIT_PLAN_TEMPLATE):
+        print(f'PLAN.md not created: template missing at {INIT_PLAN_TEMPLATE}')
+        print('Next: restore templates/plan.md from the installed kit, then rerun '
+              '`validate_kit.py --init-plan`.')
+        return 'template-missing'
+    (root / 'docs').mkdir(parents=True, exist_ok=True)
+    data = (root / INIT_PLAN_TEMPLATE).read_bytes()
+    try:
+        _init_plan_publish(target, data)
+    except FileExistsError:
+        if not _init_plan_file_exists(root, INIT_PLAN_TARGET):
+            raise
+        return _init_plan_kept()
+    print(f'Created docs/PLAN.md from {INIT_PLAN_TEMPLATE}')
+    print('下一步：填写 docs/PLAN.md 的设计目标（为什么做、做到什么程度、原则与边界）；'
+          '配图放 docs/images/，在正文中用相对路径引用，Agent 只按文中指引查看图片')
+    return 'created'
+
+
+def init_plan_command(root):
+    """CLI wrapper: exit 0 for created/kept, 1 for every refusal or failure."""
+    try:
+        init_plan_edition(root)
+        return 0 if init_plan(root) in ('created', 'kept') else 1
+    except Exception as exc:  # noqa: BLE001 - every failure must exit non-zero
+        print(f'ERROR: {exc}', file=sys.stderr)
+        return 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-ready', action='store_true',
                         help='fail while docs/PROJECT.md still has FILL_IN placeholders')
     parser.add_argument('--task-packet', metavar='PATH',
                         help='validate one filled task packet instead of the whole kit')
+    parser.add_argument('--init-plan', action='store_true',
+                        help='seed docs/PLAN.md from templates/plan.md for a github '
+                             'project (never overwrites an existing plan or a legacy '
+                             'root PLAN.md; requires `edition: github`)')
+    parser.add_argument('--root', metavar='PATH',
+                        help='project root for --init-plan (default: the kit root '
+                             'this script lives in)')
     args = parser.parse_args(argv)
+
+    if args.root is not None and not args.init_plan:
+        parser.error('--root is only valid together with --init-plan')
+    if args.init_plan:
+        if args.project_ready or args.task_packet:
+            parser.error('--init-plan cannot be combined with --project-ready '
+                         'or --task-packet')
+        return init_plan_command(Path(args.root).resolve() if args.root else ROOT)
 
     if args.task_packet:
         core_text = read_text(ROOT / CORE_DOC) if (ROOT / CORE_DOC).is_file() else ''

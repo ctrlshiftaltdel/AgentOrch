@@ -92,10 +92,9 @@ class ExecutionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workdir = tempfile.TemporaryDirectory()
         cls.vk = RUNNER._load_module('acceptance_validate_kit', SCRIPTS / 'validate_kit.py')
-        cls.orch = RUNNER._load_module('acceptance_orchestrator', SCRIPTS / 'orchestrator.py')
         cls.results = RUNNER.run_scenarios(
             RUNNER.select_scenarios(list(FINAL_SCENARIOS)), cls.workdir.name,
-            vk=cls.vk, orch=cls.orch)
+            vk=cls.vk)
 
     @classmethod
     def tearDownClass(cls):

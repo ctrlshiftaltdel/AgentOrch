@@ -8,9 +8,9 @@ project state and never contacts the network. It returns either a diagnostic
 open``). Exit code 0 is deliberately unused: a plan is not a verification
 result, an approval, a dispatch permission or a ``VERIFIED`` signal.
 
-Only the Python standard library is used. The path normalisation below mirrors
-``scripts/orchestrator.py`` semantics on purpose but is reimplemented here so
-the planner never imports the scheduler.
+Only the Python standard library is used. The path normalisation below keeps
+the semantics of the retired ``scripts/orchestrator.py`` (deleted in #321) on
+purpose and is implemented here so the planner never imports a scheduler.
 """
 from __future__ import annotations
 
@@ -254,7 +254,7 @@ def _require_sha(value, pointer):
 
 
 def normalize_path(raw, pointer):
-    """Mirror scripts/orchestrator.py:normalize_path without importing it."""
+    """Normalise one caller path (semantics of the retired orchestrator, self-contained)."""
     if not isinstance(raw, str):
         raise PlannerError("schema_invalid", _pointer(pointer))
     text = raw.replace("\\", "/").strip()
@@ -504,6 +504,8 @@ def _classify(task):
 
     # --- path rules (A.1) ---------------------------------------------------
     path_l3_rules = (
+        # The scheduler was retired in #321; the rule stays so reintroducing it
+        # at its old path can never be planned below L3.
         ("R-PATH-ORCHESTRATOR", lambda path: path == "scripts/orchestrator.py"),
         ("R-PATH-KIT", lambda path: path == "kit" or path.startswith("kit/")),
         ("R-PATH-CI", lambda path: path.startswith(".github/workflows/")),

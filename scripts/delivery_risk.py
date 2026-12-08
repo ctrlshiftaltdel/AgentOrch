@@ -54,6 +54,9 @@ L2_EXACT = frozenset({
     'docs/PROJECT.md',
     'docs/PLAN.md',
     'docs/orchestration.md',
+    # Retired in #321 (the SQLite scheduler is gone). The path stays L2 on
+    # purpose: reintroducing a scheduler at its old location must still get the
+    # full validation and independent review, never the L1 `scripts/` tier.
     'scripts/orchestrator.py',
     'scripts/validate_kit.py',
     'scripts/build_release.py',

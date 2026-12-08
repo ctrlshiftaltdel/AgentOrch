@@ -53,11 +53,17 @@ SHA256_RE = re.compile(r'^[0-9a-f]{64}$')
 
 CORE = 'kit/orchestration.md'
 PROJECT_OWNED_CONTRACT = 'docs/orchestration.md'
-# Files the mainline retired together with the `local` edition. The published
-# v1.7.0 updater treats any baseline file that vanished from the target as a
-# blocking removal, so this release is *expected* to be refused by it: the owner
-# keeps local installs on Release v2.0.0 instead of upgrading them.
-RETIRED_EDITION_FILES = ('editions/local/execution.md', 'editions/local/master.md')
+# Files the mainline retired together with the `local` edition (#280) and the
+# SQLite scheduler (#321). The published v1.7.0 updater treats any baseline file
+# that vanished from the target as a blocking removal, so this release is
+# *expected* to be refused by it: the owner keeps local installs on Release
+# v2.0.0 instead of upgrading them.
+RETIRED_EDITION_FILES = (
+    'editions/local/execution.md',
+    'editions/local/master.md',
+    'scripts/orchestrator.py',
+    'tests/test_orchestrator.py',
+)
 
 
 def semantic_manifest_digest(entries):
@@ -197,11 +203,13 @@ class PublishedV170ClassifierCompatibilityTests(unittest.TestCase):
     def test_published_classifier_plans_this_release_with_the_retirement_blocked(self):
         """Retired expectation: the v1.7.0 updater planned this tree cleanly.
 
-        The mainline now removes `editions/local/`. The published classifier
-        treats a vanished baseline file as a blocking removal, so the *correct*
-        outcome is a refusal with exactly those two removals, no renames, no
-        conflicts, and an untouched core contract. The owner path is to stay on
-        Release v2.0.0 or migrate, not to force the upgrade.
+        The mainline now removes `editions/local/` (#280) and the SQLite
+        scheduler `scripts/orchestrator.py` + `tests/test_orchestrator.py`
+        (#321). The published classifier treats a vanished baseline file as a
+        blocking removal, so the *correct* outcome is a refusal with exactly
+        those four removals, no renames, no conflicts, and an untouched core
+        contract. The owner path is to stay on Release v2.0.0 or migrate, not
+        to force the upgrade.
         """
         self.assertEqual(set(self.baseline) - set(self.target),
                          set(RETIRED_EDITION_FILES))

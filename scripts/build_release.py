@@ -53,9 +53,10 @@ Self-checks (see release/README.md for the published standard):
      TO FAIL (exit 1, output mentions FILL_IN); a pass means the template was not
      applied and is reported as an error
   d. inside the extracted archive: `python -m unittest discover -s tests` exits 0
-  e. inside the extracted archive: `orchestrator.py init` and
-     `orchestrator.py task list` exit 0 (smoke; init creates a throwaway
-     .orchestration/ in the temp extraction, which is expected)
+  e. inside the extracted archive: `validate_kit.py --init-plan --root <throwaway>`
+     seeds docs/PLAN.md byte-for-byte from the shipped templates/plan.md, keeps an
+     existing plan on rerun, refuses a legacy root PLAN.md, and creates no
+     .orchestration/ state (smoke on a throwaway github project)
   f. non-essential information scan: zero hits over every text file in the
      package (personal paths, credential traces, and forbidden structure), plus
      any extra literal supplied by this machine (see below). The same pass also
@@ -543,29 +544,47 @@ def run_self_check(zip_path, required, top_dir, extra_patterns=()):
         if rc != 0:
             failures.append(f'(d) unit tests failed inside package (exit {rc}):\n{indent(out)}')
 
-        # (e) orchestrator smoke inside the package: the shipped CLI is plan-only
-        # and refuses scheduling, so a github project gets a readable config and
-        # a clear retirement refusal for `task add`. No task database appears.
+        # (e) plan-seeding smoke inside the package: `validate_kit.py --init-plan`
+        # seeds docs/PLAN.md byte-for-byte from the shipped templates/plan.md in a
+        # throwaway github project, keeps an existing plan on rerun, refuses a
+        # legacy root PLAN.md, and never creates task state (no .orchestration/).
         with tempfile.TemporaryDirectory() as smoke_dir:
             smoke = Path(smoke_dir)
+            validator = str(pkg_root / 'scripts' / 'validate_kit.py')
+            shipped_template = pkg_root / 'templates' / 'plan.md'
             (smoke / 'docs').mkdir()
             (smoke / 'docs' / 'PROJECT.md').write_text(
                 '# Project configuration\n\n- `edition`: `github`\n', encoding='utf-8')
-            orchestrator = str(pkg_root / 'scripts' / 'orchestrator.py')
-            rc, out = run([sys.executable, orchestrator, '--root', str(smoke),
-                           'config', 'show'], pkg_root)
-            if rc != 0 or 'github' not in out:
-                failures.append('(e) orchestrator.py config show failed inside '
-                                f'package (exit {rc}):\n{indent(out)}')
-            rc, out = run([sys.executable, orchestrator, '--root', str(smoke),
-                           'task', 'add', '--id', 'T-E', '--title', 't',
-                           '--paths', 'a.py', '--acceptance', 'works'], pkg_root)
-            if rc != 1 or 'issue-template.md' not in out:
-                failures.append('(e) orchestrator.py task add was not refused with '
-                                f'Issue guidance inside package (exit {rc}):\n{indent(out)}')
+            (smoke / 'templates').mkdir()
+            (smoke / 'templates' / 'plan.md').write_bytes(shipped_template.read_bytes())
+            rc, out = run([sys.executable, validator, '--init-plan',
+                           '--root', str(smoke)], pkg_root)
+            seeded = smoke / 'docs' / 'PLAN.md'
+            if rc != 0 or 'Created docs/PLAN.md' not in out:
+                failures.append('(e) validate_kit.py --init-plan failed to seed '
+                                f'docs/PLAN.md inside package (exit {rc}):\n{indent(out)}')
+            elif seeded.read_bytes() != shipped_template.read_bytes():
+                failures.append('(e) validate_kit.py --init-plan did not copy '
+                                'templates/plan.md byte-for-byte inside the package')
+            else:
+                seeded.write_bytes(b'# owner plan\n')
+                rc, out = run([sys.executable, validator, '--init-plan',
+                               '--root', str(smoke)], pkg_root)
+                if rc != 0 or 'kept unchanged' not in out \
+                        or seeded.read_bytes() != b'# owner plan\n':
+                    failures.append('(e) validate_kit.py --init-plan overwrote or '
+                                    f'rejected an existing docs/PLAN.md (exit {rc}):\n'
+                                    f'{indent(out)}')
+                seeded.unlink()
+                (smoke / 'PLAN.md').write_bytes(b'# legacy plan\n')
+                rc, out = run([sys.executable, validator, '--init-plan',
+                               '--root', str(smoke)], pkg_root)
+                if rc == 0 or 'git mv PLAN.md docs/PLAN.md' not in out or seeded.exists():
+                    failures.append('(e) validate_kit.py --init-plan did not refuse a '
+                                    f'legacy root PLAN.md (exit {rc}):\n{indent(out)}')
             if (smoke / '.orchestration').exists():
-                failures.append('(e) orchestrator.py wrote task state inside the '
-                                'package smoke root')
+                failures.append('(e) validate_kit.py --init-plan wrote task state inside '
+                                'the package smoke root')
 
         # (f) non-essential information scan over every text file
         for rel in sorted(packaged):
