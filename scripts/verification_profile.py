@@ -9,14 +9,12 @@ The default post-merge set is the full one::
 
     python scripts/validate_kit.py                          # quick
     python -m unittest discover -s tests                    # full regression
-    python -m py_compile scripts/orchestrator.py scripts/validate_kit.py  # static
+    python -m py_compile scripts/validate_kit.py            # static
 
-``python scripts/orchestrator.py backup`` is a conditional archive-maintenance
-step, not part of either automatic set. It is required when
-``.orchestration/state.sqlite3`` exists; when the archive is absent the command
-must refuse (no ``init``, no pseudo-success file) and post-merge verification
-records ``NOT_APPLICABLE: archive absent`` instead of a failure. ``COMMANDS``
-keeps the ``backup`` entry only as a reference for that call site.
+There is no archive-maintenance step: the SQLite task scheduler and its
+``backup`` command were retired together with ``scripts/orchestrator.py``, and
+``.orchestration/`` is a read-only legacy archive that post-merge verification
+never touches. The set above is the whole post-merge set.
 
 This module answers one question, read-only: which post-merge commands apply to
 this checkout? Only the exact ``verification_profile: risk_pilot`` value in
@@ -68,7 +66,7 @@ PROFILE_KEY = 'verification_profile'
 PROFILE_RISK_PILOT = 'risk_pilot'
 PROFILE_SOURCE = 'docs/PROJECT.md'
 
-# Same declaration shape as ``edition`` in scripts/orchestrator.py: a Markdown
+# Same declaration shape as the ``edition`` key in docs/PROJECT.md: a Markdown
 # list item with the key optionally backticked.
 PROFILE_LINE = re.compile(
     r'^\s*[-*]\s*`?' + PROFILE_KEY + r'`?\s*[:：]\s*(?P<value>.*)$', re.M)
@@ -82,14 +80,13 @@ RISK_PILOT_COMMAND_IDS = ('quick', 'static')
 COMMANDS = {
     'quick': 'python scripts/validate_kit.py',
     'full_regression': 'python -m unittest discover -s tests',
-    'backup': 'python scripts/orchestrator.py backup',
-    'static': 'python -m py_compile scripts/orchestrator.py scripts/validate_kit.py',
+    'static': 'python -m py_compile scripts/validate_kit.py',
 }
 
 # Paths that may never lose the full regression, regardless of the caller's
 # claims: orchestration, contracts, CI, identity / release surfaces. ``scripts/``
-# already covers ``scripts/orchestrator.py``; the explicit entry documents the
-# named high-risk file from Issue #188.
+# is restricted as a whole, so even a deletion record of a retired script (such as
+# ``scripts/orchestrator.py``) keeps the full regression.
 RESTRICTED_PATHS = frozenset({
     'AGENTS.md',
     'VERSION.md',
@@ -99,7 +96,6 @@ RESTRICTED_PATHS = frozenset({
     'docs/orchestration.md',
     'docs/PROJECT.md',
     'docs/PLAN.md',
-    'scripts/orchestrator.py',
 })
 RESTRICTED_PREFIXES = (
     # The kit/ directory is where the shipped contract currently lives, and it

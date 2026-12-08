@@ -4,7 +4,7 @@ The field names / status enum are read back from the core contract
 (`kit/orchestration.md` in the 1.7.1 bridge layout), so these tests fail if the
 authoritative definition and the validator drift apart.
 """
-import contextlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import contextlib, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -2563,6 +2563,402 @@ class BatchDependencyContractConsistencyTests(unittest.TestCase):
         # but it must not instruct anyone to remove a real dependency.
         self.assertNotRegex(texts['AGENTS.md'],
                             r'(?i)(remove|delete|omit).{0,40}dependenc')
+
+
+class InitPlanTests(unittest.TestCase):
+    """`validate_kit.py --init-plan` seeds docs/PLAN.md once (ex `orchestrator.py init-plan`).
+
+    docs/PLAN.md stays the plan of record. A legacy root PLAN.md, a linked
+    destination, a non-file path or a non-github edition must fail closed and
+    leave the tree byte-for-byte unchanged.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / 'docs').mkdir()
+        self.declare('- `edition`: `github`\n')
+
+    def declare(self, text):
+        (self.root / 'docs' / 'PROJECT.md').write_text(text, encoding='utf-8')
+
+    def write_template(self, data):
+        (self.root / 'templates').mkdir(exist_ok=True)
+        (self.root / 'templates' / 'plan.md').write_bytes(data)
+
+    def run_init(self, *extra, root=True):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ['--init-plan', *(['--root', str(self.root)] if root else []), *extra]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = validate.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def snapshot(self):
+        return {path.relative_to(self.root).as_posix(): None if path.is_dir() else path.read_bytes()
+                for path in self.root.rglob('*')}
+
+    # --- positive paths -----------------------------------------------------
+    def test_creates_plan_byte_for_byte_from_template(self):
+        # CRLF + non-ASCII bytes prove the copy is a byte copy, not a re-render.
+        data = '# 计划\r\n\r\n- **Plan name:** 演示\r\n'.encode('utf-8')
+        self.write_template(data)
+        before = self.snapshot()
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual((self.root / 'docs' / 'PLAN.md').read_bytes(), data)
+        self.assertEqual(self.snapshot(), {**before, 'docs/PLAN.md': data})
+        self.assertIn('Created docs/PLAN.md from templates/plan.md', out)
+        self.assertIn('下一步：填写 docs/PLAN.md 的设计目标（为什么做、做到什么程度、原则与边界）', out)
+
+    def test_existing_plan_is_kept_and_repeated_runs_are_idempotent(self):
+        self.write_template(b'# template\n')
+        sentinel = b'# my plan\n\nSENTINEL: owner content, never overwrite\n'
+        (self.root / 'docs' / 'PLAN.md').write_bytes(sentinel)
+        before = self.snapshot()
+        for _ in range(2):
+            rc, out, err = self.run_init()
+            self.assertEqual(rc, 0, out + err)
+            self.assertIn('PLAN.md already present, kept unchanged: docs/PLAN.md', out)
+            self.assertIn('judge task direction from the design goals', out)
+            self.assertNotIn('Created docs/PLAN.md', out)
+            self.assertEqual(self.snapshot(), before)
+
+    def test_second_run_after_creation_keeps_owner_edits(self):
+        self.write_template(b'# template\n')
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        (self.root / 'docs' / 'PLAN.md').write_bytes(b'# owner design goals\n')
+        before = self.snapshot()
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn('kept unchanged', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_creates_docs_directory_when_absent(self):
+        shutil.rmtree(self.root / 'docs')
+        (self.root / 'docs').mkdir()
+        self.declare('- `edition`: github\n')
+        self.write_template(b'# template\n')
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual((self.root / 'docs' / 'PLAN.md').read_bytes(), b'# template\n')
+
+    def test_default_root_is_the_kit_root_of_the_script(self):
+        self.write_template(b'# template\n')
+        with mock.patch.object(validate, 'ROOT', self.root):
+            rc, out, err = self.run_init(root=False)
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual((self.root / 'docs' / 'PLAN.md').read_bytes(), b'# template\n')
+
+    def test_command_line_entry_point_runs_as_a_script(self):
+        self.write_template(b'# template\n')
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), '--init-plan', '--root', str(self.root)],
+            cwd=self.tmp.name, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual((self.root / 'docs' / 'PLAN.md').read_bytes(), b'# template\n')
+        self.assertFalse((self.root / '.orchestration').exists())
+
+    def test_never_creates_task_state_or_touches_git_metadata(self):
+        self.write_template(b'# template\n')
+        (self.root / '.git' / 'info').mkdir(parents=True)
+        (self.root / '.git' / 'info' / 'exclude').write_bytes(b'# rules\nprivate/\n')
+        (self.root / '.gitignore').write_bytes(b'build/\n')
+        before = self.snapshot()
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.snapshot(), {**before, 'docs/PLAN.md': b'# template\n'})
+        self.assertFalse((self.root / '.orchestration').exists())
+
+    # --- fail-closed paths --------------------------------------------------
+    def test_legacy_root_plan_blocks_seeding_and_is_never_touched(self):
+        self.write_template(b'# template\n')
+        sentinel = b'# legacy design goals\n\nSENTINEL: never auto-migrated\n'
+        (self.root / 'PLAN.md').write_bytes(sentinel)
+        before = self.snapshot()
+        for _ in range(2):
+            rc, out, err = self.run_init()
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn('Legacy root PLAN.md found', out)
+            self.assertIn('git mv PLAN.md docs/PLAN.md', out)
+            self.assertNotIn('Created docs/PLAN.md', out)
+            self.assertEqual(self.snapshot(), before)
+        self.assertEqual((self.root / 'PLAN.md').read_bytes(), sentinel)
+        self.assertFalse((self.root / 'docs' / 'PLAN.md').exists())
+
+    def test_legacy_root_plan_symlink_also_blocks_seeding(self):
+        self.write_template(b'# template\n')
+        (self.root / 'elsewhere.md').write_bytes(b'# elsewhere\n')
+        try:
+            (self.root / 'PLAN.md').symlink_to(self.root / 'elsewhere.md')
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f'cannot create a symlink here: {exc}')
+        before = self.snapshot()
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('git mv PLAN.md docs/PLAN.md', out)
+        self.assertFalse((self.root / 'docs' / 'PLAN.md').exists())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_missing_template_exits_nonzero_without_fabricating_a_plan(self):
+        before = self.snapshot()
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('PLAN.md not created: template missing at templates/plan.md', out)
+        self.assertIn('restore templates/plan.md', out)
+        self.assertFalse((self.root / 'docs' / 'PLAN.md').exists())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_missing_template_exits_nonzero_from_the_command_line(self):
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), '--init-plan', '--root', str(self.root)],
+            cwd=self.tmp.name, capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn('template missing', proc.stdout)
+
+    def test_requires_an_explicit_github_edition(self):
+        self.write_template(b'# template\n')
+        project = self.root / 'docs' / 'PROJECT.md'
+        cases = (
+            ('- `edition`: `local`', 'is {!r}'.format('local')),
+            ('- `edition`: `cloud`', "unsupported value '`cloud`'"),
+            ('- `edition`: ``', 'is empty'),
+            ('- `edition`: github\n- `edition`: github\n', 'declared 2 times'),
+            ('# no edition', 'missing required key `edition`'),
+            (None, 'file not found'),
+        )
+        for contents, diagnostic in cases:
+            with self.subTest(contents=contents):
+                if contents is None:
+                    project.unlink()
+                else:
+                    project.write_text(contents, encoding='utf-8')
+                before = self.snapshot()
+                rc, out, err = self.run_init()
+                self.assertEqual(rc, 1, out + err)
+                self.assertIn('docs/PROJECT.md', err)
+                self.assertIn(diagnostic, err)
+                self.assertEqual(self.snapshot(), before)
+                self.assertNotIn('Created docs/PLAN.md', out)
+
+    def test_retired_local_edition_points_at_release_v2_and_migration(self):
+        self.write_template(b'# template\n')
+        self.declare('- `edition`: `local`\n')
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 1, out + err)
+        for needle in ('not supported', 'v2.0.0', 'kit/orchestration.md section 6',
+                       'Nothing was written'):
+            self.assertIn(needle, err)
+        self.assertFalse((self.root / 'docs' / 'PLAN.md').exists())
+
+    def test_rejects_non_file_plan_and_template_paths(self):
+        (self.root / 'templates').mkdir()
+        for relative in ('docs/PLAN.md', 'templates/plan.md'):
+            with self.subTest(path=relative):
+                path = self.root / relative
+                path.mkdir()
+                before = self.snapshot()
+                rc, out, err = self.run_init()
+                self.assertEqual(rc, 1, out + err)
+                self.assertIn(f'{relative} is not a regular file', err)
+                self.assertEqual(self.snapshot(), before)
+                path.rmdir()
+
+    def test_refuses_linked_destination_and_linked_docs_directory(self):
+        self.write_template(b'# template\n')
+        docs = self.root / 'docs'
+        outside = self.root / 'elsewhere'
+        outside.mkdir()
+        unexpected = outside / 'PLAN.md'
+        target = docs / 'PLAN.md'
+
+        def assert_refused():
+            rc, out, err = self.run_init()
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn('docs/PLAN.md must not use a linked path', err)
+            self.assertFalse(unexpected.exists())
+            self.assertNotIn('Created docs/PLAN.md', out)
+
+        try:
+            target.symlink_to(unexpected)
+        except OSError as exc:
+            if getattr(exc, 'winerror', None) != 1314:
+                raise
+            # A Windows account may not be allowed to create the fixture link.
+            # Exercise the same redirected resolution without that privilege.
+            resolve_path = Path.resolve
+
+            def resolve_redirect(path, *args, **kwargs):
+                if path == target:
+                    return unexpected
+                return resolve_path(path, *args, **kwargs)
+
+            before = self.snapshot()
+            with mock.patch.object(Path, 'resolve', resolve_redirect):
+                assert_refused()
+            self.assertEqual(self.snapshot(), before)
+            return
+        assert_refused()
+        self.assertTrue(target.is_symlink())
+
+        target.unlink()
+        (docs / 'PROJECT.md').rename(outside / 'PROJECT.md')
+        docs.rmdir()
+        docs.symlink_to(outside, target_is_directory=True)
+        assert_refused()
+        self.assertTrue(docs.is_symlink())
+
+    def test_refuses_a_symlinked_template(self):
+        (self.root / 'templates').mkdir()
+        (self.root / 'real-template.md').write_bytes(b'# template\n')
+        try:
+            (self.root / 'templates' / 'plan.md').symlink_to(self.root / 'real-template.md')
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f'cannot create a symlink here: {exc}')
+        before = self.snapshot()
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('templates/plan.md', err)
+        self.assertFalse((self.root / 'docs' / 'PLAN.md').exists())
+        self.assertEqual(self.snapshot(), before)
+
+    # --- write failures -----------------------------------------------------
+    def test_reports_a_write_error_instead_of_silent_success(self):
+        self.write_template(b'# template\n')
+        before = self.snapshot()
+        with mock.patch.object(tempfile, 'NamedTemporaryFile',
+                               side_effect=PermissionError('read-only file system')):
+            rc, out, err = self.run_init()
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('ERROR: read-only file system', err)
+        self.assertNotIn('Created docs/PLAN.md', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_reports_a_publish_error_and_removes_the_stage(self):
+        self.write_template(b'# template\n')
+        before = self.snapshot()
+        operation = 'rename' if os.name == 'nt' else 'link'
+        with mock.patch.object(os, operation, side_effect=OSError('no hard links here')):
+            rc, out, err = self.run_init()
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('Could not publish docs/PLAN.md', err)
+        self.assertIn('no hard links here', err)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_cleans_an_interrupted_stage_before_retry(self):
+        data = b'# template bytes\n'
+        self.write_template(data)
+        before = self.snapshot()
+        target = self.root / 'docs' / 'PLAN.md'
+        create_stage = tempfile.NamedTemporaryFile
+
+        def interrupt_stage(*args, **kwargs):
+            stage = create_stage(*args, **kwargs)
+            write = stage.write
+
+            def incomplete(contents):
+                write(contents[:5])
+                self.assertFalse(target.exists())
+                raise InterruptedError('copy interrupted')
+
+            stage.write = incomplete
+            return stage
+
+        with mock.patch.object(tempfile, 'NamedTemporaryFile', interrupt_stage):
+            rc, out, err = self.run_init()
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('copy interrupted', err)
+        self.assertEqual(self.snapshot(), before)
+
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.snapshot(), {**before, 'docs/PLAN.md': data})
+
+    def test_publishes_full_bytes_and_keeps_a_concurrent_plan(self):
+        data = b'# template bytes\n'
+        owner = b'# concurrent owner plan\n'
+        self.write_template(data)
+        before = self.snapshot()
+        operation = 'rename' if os.name == 'nt' else 'link'
+        publish = getattr(os, operation)
+
+        def owner_publishes_first(stage, target):
+            self.assertEqual(Path(stage).parent, Path(target).parent)
+            self.assertEqual(Path(stage).read_bytes(), data)
+            self.assertFalse(Path(target).exists())
+            Path(target).write_bytes(owner)
+            return publish(stage, target)
+
+        with mock.patch.object(os, operation, owner_publishes_first):
+            rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn('kept unchanged: docs/PLAN.md', out)
+        self.assertEqual(self.snapshot(), {**before, 'docs/PLAN.md': owner})
+
+    # --- argument handling --------------------------------------------------
+    def test_root_requires_init_plan_and_init_plan_stands_alone(self):
+        for argv in (['--root', str(self.root)],
+                     ['--init-plan', '--project-ready'],
+                     ['--init-plan', '--task-packet', str(self.root / 'x.md')]):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                    validate.main(argv)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertTrue(err.getvalue())
+
+
+class OrchestratorRetirementTests(unittest.TestCase):
+    """The SQLite-era `scripts/orchestrator.py` is gone and nothing depends on it."""
+
+    def test_orchestrator_script_and_its_tests_are_deleted(self):
+        self.assertFalse((ROOT / 'scripts' / 'orchestrator.py').exists())
+        self.assertFalse((ROOT / 'tests' / 'test_orchestrator.py').exists())
+
+    def test_release_manifest_no_longer_ships_the_orchestrator(self):
+        for rel in ('scripts/orchestrator.py', 'tests/test_orchestrator.py'):
+            self.assertNotIn(rel, validate.REQUIRED)
+        self.assertIn('scripts/validate_kit.py', validate.REQUIRED)
+        self.assertIn('templates/plan.md', validate.REQUIRED)
+
+    def test_no_python_source_imports_or_loads_the_orchestrator(self):
+        import ast
+        loader_or_runner = {
+            'spec_from_file_location', '_load_module', 'load', 'run_path',
+            'import_module', 'run', 'Popen', 'check_output', 'check_call',
+            'call', 'system',
+        }
+        offenders = []
+        for base in ('scripts', 'tests'):
+            for path in sorted((ROOT / base).rglob('*.py')):
+                source = path.read_text(encoding='utf-8')
+                tree = ast.parse(source, filename=str(path))
+                for node in ast.walk(tree):
+                    names = []
+                    if isinstance(node, ast.Import):
+                        names = [alias.name for alias in node.names]
+                    elif isinstance(node, ast.ImportFrom):
+                        names = [node.module or '', *[a.name for a in node.names]]
+                    if any(name.split('.')[-1] == 'orchestrator' for name in names):
+                        offenders.append(f'{path.relative_to(ROOT)}:{node.lineno} import')
+                    if isinstance(node, ast.Call):
+                        func = node.func
+                        callee = (func.id if isinstance(func, ast.Name)
+                                  else func.attr if isinstance(func, ast.Attribute)
+                                  else '')
+                        if callee in loader_or_runner:
+                            arg_nodes = [*node.args, *(kw.value for kw in node.keywords)]
+                            for arg in arg_nodes:
+                                for sub in ast.walk(arg):
+                                    if (isinstance(sub, ast.Constant)
+                                            and isinstance(sub.value, str)
+                                            and 'orchestrator.py' in sub.value):
+                                        offenders.append(
+                                            f'{path.relative_to(ROOT)}:{node.lineno} '
+                                            f'{callee}() references orchestrator.py')
+                                        break
+        self.assertEqual(offenders, [])
 
 
 if __name__ == '__main__':

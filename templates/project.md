@@ -33,7 +33,7 @@
 
 ## 运行配置
 
-本文件的 `edition` 键是底座选择的**唯一权威来源**。`.orchestration/config.json` 只描述本地 CLI 运行参数（`retry_cap`、`local_dir`），不决定底座，也不存在“缺省底座”；`python scripts/orchestrator.py config show` 可查看每个键的生效值与来源。`edition` 缺失、为空、重复声明、非法字符串或文件不可读时拒绝执行，并报出实际值与修复位置。隔离布局（套件位于 `<host>/agentorch/`）下，本机状态、配置与备份在 `agentorch/.local/orchestration/`，CLI 需显式带上 `--layout isolated`；平铺布局保持上面的路径与命令。
+本文件的 `edition` 键是底座选择的**唯一权威来源**，不存在“缺省底座”。`edition` 缺失、为空、重复声明、非法字符串或文件不可读时拒绝执行，并报出实际值与修复位置。
 
 - `edition`：`github`
 - 取值说明：唯一受支持的取值是 `github`，值要单独成行、不要追加其它文字。`local` 是已退场的旧配置：本套件不再提供 SQLite 任务调度，读到 `local` 会失败关闭并给出固定 Release `v2.0.0` 或一次性迁移的指引。
@@ -45,12 +45,12 @@
 - 分支命名：`task/<ID>-<short-name>`
 - Worktree 根目录：`.worktrees/`
 - 工作目录要求：一个执行实例一个 Worktree；不共享可写工作区。
-- 默认审查修复上限：`3`（可通过 `.orchestration/config.json` 的 `retry_cap` 调整；只有用户显式修改此值才可改变）
-- 本地证据保留方式：`.orchestration/`；日志中需脱敏。
+- 默认审查修复上限：`3`（只有用户显式修改此值才可改变）
+- 本地证据保留方式：GitHub Issue / PR 评论与 CI 记录（本地临时日志放仓库外或 `.local/`，日志中需脱敏）。
 - 备份策略：`FILL_IN`
 
 ## 新项目启动产物
 
 最少应建立：项目章程 / 范围与非目标、关键假设、架构决策记录（若适用）、目录结构、首个可运行垂直切片、验证方式和后续任务路线。按项目规模调整；不要求为了模板完整而过度文档化。
 
-计划分两层。`docs/PLAN.md` 是**设计目标权威**：`python scripts/orchestrator.py init` 在 `docs/PLAN.md` 缺失且不存在 1.3 之前的根 `PLAN.md` 时，创建 `docs/` 并从 `templates/plan.md` 逐字节复制一份，之后由项目所有者填写为什么做、做到什么程度、原则与边界；既有文件不会被覆盖。发现 1.3 之前的根 `PLAN.md` 时，`init` 与 `validate_kit` 都会拒绝并提示 `git mv PLAN.md docs/PLAN.md` 迁移。阶段目标、任务顺序与状态写入 `docs/` 的阶段计划，需要时把 `templates/implementation-plan.md` 复制到 `docs/`（`init` 不创建它）。两者冲突时以 `docs/PLAN.md` 的设计目标为准，停下对齐，不得各写一套。
+计划分两层。`docs/PLAN.md` 是**设计目标权威**：`python scripts/validate_kit.py --init-plan`（隔离布局在宿主根运行 `python agentorch/scripts/validate_kit.py --init-plan`）在 `docs/PLAN.md` 缺失且不存在 1.3 之前的根 `PLAN.md` 时，创建 `docs/` 并从 `templates/plan.md` 逐字节复制一份，之后由项目所有者填写为什么做、做到什么程度、原则与边界；既有文件不会被覆盖。发现 1.3 之前的根 `PLAN.md` 时，`validate_kit.py` 与 `--init-plan` 都会拒绝并提示 `git mv PLAN.md docs/PLAN.md` 迁移。阶段目标、任务顺序与状态写入 `docs/` 的阶段计划，需要时把 `templates/implementation-plan.md` 复制到 `docs/`（`--init-plan` 不创建它）。两者冲突时以 `docs/PLAN.md` 的设计目标为准，停下对齐，不得各写一套。

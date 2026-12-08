@@ -247,6 +247,8 @@ AUTHORITY_PATH_PREFIXES = (
 
 # Execution / state / release surfaces. Any real change is high risk.
 PROTECTED_PATH_PREFIXES = (
+    # Retired in #321; kept so a reintroduced scheduler at the old path is
+    # still classified as a high-risk execution surface.
     'scripts/orchestrator.py',
     '.orchestration/',
     '.github/workflows/',
@@ -2056,7 +2058,7 @@ def render_local_task_packet(proposal):
     mainline only routes new proposals to the `github` carrier.
     """
     lines = ['# Local Task Packet', '', FIELD_REFERENCE, UNTRUSTED_NOTICE, '',
-             f"- **Task ID:** {proposal.get('task_id') or '(assigned by `scripts/orchestrator.py` at dispatch)'}",
+             f"- **Task ID:** {proposal.get('task_id') or '(assigned by the task carrier at dispatch)'}",
              f"- **Title:** {proposal.get('title')}",
              f"- **Goal / user-visible result:** {proposal.get('goal')}",
              f"- **Context:** {proposal.get('context')}",

@@ -92,7 +92,7 @@
 |---|---|---|---|
 | [`docs/design/resource-locks.md`](../design/resource-locks.md) | `authoritative` | `ACTIVE` | 具名资源锁 v1 冻结契约；状态机与 G1–G6 仍只引用 `docs/orchestration.md`。 |
 | [`docs/design/agent-role-discovery-and-model-selection.md`](../design/agent-role-discovery-and-model-selection.md) | `authoritative` | `ACTIVE` | Phase D 角色发现、Subagent 能力考核与动态模型选择的设计（#117 / PR #118 合并后冻结）；实现记录见 `scripts/agent_selection/`。 |
-| [`docs/design/deepseek-harness-agent-role-tools.md`](../design/deepseek-harness-agent-role-tools.md) | `authoritative` | `ACTIVE` | DSH 角色工具适配的 `FROZEN` 设计；只冻结适配层，不表示运行时已验证。 |
+| [`docs/design/deepseek-harness-agent-role-tools.md`](../design/deepseek-harness-agent-role-tools.md) | `reference` | `DROPPED` | DSH 角色工具适配的历史设计（原 `FROZEN`，未实现、运行时从未实测）；项目所有者于 2026-12-07 决定取消（`not planned`，Epic #160 及 #163–#167 关闭，目标为通用 Agent Skill，无替代），原文仅作历史追溯（见 `docs/charter.md`）。 |
 | [`docs/design/next-phase-governance-and-agent-performance.md`](../design/next-phase-governance-and-agent-performance.md) | `authoritative` | `ACTIVE`（依据 #147 `VERIFIED`；文件头仍写 `PROPOSED`，见 §9.3） | 下一阶段治理、旧项目接入、ETR 与三角色评价的设计依据；阶段状态仍以 `docs/implementation-plan.md` 为准。 |
 | [`docs/design/adaptive-verification-and-quality-gates.md`](../design/adaptive-verification-and-quality-gates.md) | `reference` | `PROPOSED` | AVE 父级提案；仍是提案，不定义现行门禁。 |
 | [`docs/design/runtime-capability-fast-probe-and-collaboration.md`](../design/runtime-capability-fast-probe-and-collaboration.md) | `reference` | `PROPOSED` | 运行时能力快速探测与受控协作边界提案（#174）；未冻结、未实现，不修改 C1–C4。 |

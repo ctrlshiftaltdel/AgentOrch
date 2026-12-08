@@ -6266,23 +6266,23 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
     def test_updater_refuses_a_local_project_with_retirement_guidance(self):
         """Retired assertion map (AC-4).
 
-        Replaced: the updater generated `orchestrator.py task add/ready/dispatch`
-        next steps for a local project and this test executed them against the
-        real scheduler (flat and isolated roots).
+        Replaced: the updater generated the retired SQLite scheduler's
+        `task add/ready/dispatch` next steps for a local project and this test
+        executed them against the real scheduler (flat and isolated roots).
 
         New: the update entry no longer generates any local payload. It returns
         `STOPPED_INVALID_EDITION` with the shared Release v2.0.0 / migration /
         rollback guidance, writes nothing, and does not even read a release
-        source. The scheduler-side refusal of the retired commands is already
-        pinned by the scheduler, batch and isolated-layout suites.
+        source. The scheduler itself (`scripts/orchestrator.py`) has been
+        deleted, so there is no scheduler-side refusal left to pin.
         """
         from scripts.update_agentorch import entry
         from scripts.update_agentorch import sources as update_sources
 
         flat = self.tmp / 'flat'
         (flat / 'scripts').mkdir(parents=True)
-        shutil.copyfile(ROOT / 'scripts' / 'orchestrator.py',
-                        flat / 'scripts' / 'orchestrator.py')
+        shutil.copyfile(ROOT / 'scripts' / 'validate_kit.py',
+                        flat / 'scripts' / 'validate_kit.py')
         (flat / 'docs').mkdir()
         (flat / 'docs' / 'PROJECT.md').write_text(
             '# Project\n\n- `edition`: `local`\n', encoding='utf-8')
@@ -6329,19 +6329,19 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         (agentorch / 'docs').mkdir(exist_ok=True)
         (agentorch / 'docs' / 'PROJECT.md').write_text(
             '# Project\n\n- `edition`: `github`\n', encoding='utf-8')
-        documented = [sys.executable, 'agentorch/scripts/orchestrator.py',
-                      '--layout', 'isolated', 'init-plan']
+        documented = [sys.executable, 'agentorch/scripts/validate_kit.py', '--init-plan']
         proc = subprocess.run(documented, cwd=str(self.host), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue((agentorch / 'docs' / 'PLAN.md').is_file())
         self.assertFalse((agentorch / '.local' / 'orchestration').exists())
         self.assertFalse((self.host / '.orchestration').exists())
         self.assertFalse((agentorch / '.orchestration').exists())
-        bare = subprocess.run(
-            [sys.executable, 'agentorch/scripts/orchestrator.py', 'init'],
-            cwd=str(self.host), capture_output=True, text=True)
-        self.assertEqual(bare.returncode, 2, bare.stdout + bare.stderr)
-        self.assertIn('--layout', bare.stderr)
+        # The retired scheduler is not shipped, so the old bare/layout entry is gone.
+        self.assertFalse((agentorch / 'scripts' / 'orchestrator.py').exists())
+        # A second run keeps the seeded plan unchanged.
+        again = subprocess.run(documented, cwd=str(self.host), capture_output=True, text=True)
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertIn('kept unchanged', again.stdout)
 
     def test_documented_github_init_plan_uses_the_shipped_isolated_layout(self):
         import subprocess
@@ -6355,8 +6355,7 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         template = (agentorch / 'templates' / 'plan.md').read_bytes()
         before = object_snapshot(self.host)
 
-        command = [sys.executable, 'agentorch/scripts/orchestrator.py',
-                   '--layout', 'isolated', 'init-plan']
+        command = [sys.executable, 'agentorch/scripts/validate_kit.py', '--init-plan']
         result = subprocess.run(command, cwd=self.host, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('Created docs/PLAN.md from templates/plan.md', result.stdout)
@@ -6376,8 +6375,8 @@ class IsolatedEntryCommandsTest(unittest.TestCase):
         (flat / 'templates').mkdir()
         shutil.copyfile(ROOT / 'templates' / 'plan.md', flat / 'templates' / 'plan.md')
         proc = subprocess.run(
-            [sys.executable, str(ROOT / 'scripts' / 'orchestrator.py'),
-             '--root', str(flat), 'init-plan'],
+            [sys.executable, str(ROOT / 'scripts' / 'validate_kit.py'),
+             '--init-plan', '--root', str(flat)],
             cwd=str(self.tmp), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue((flat / 'docs' / 'PLAN.md').is_file())

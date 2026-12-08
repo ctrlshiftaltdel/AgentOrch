@@ -437,89 +437,6 @@ print('unsupported gh invocation', file=sys.stderr)
 raise SystemExit(2)
 '''.format(python=PY, checks=CHECK_SUCCESS, check_names=CHECKS)
 
-ORCHESTRATOR = r'''#!{python}
-import json
-import os
-import sys
-
-
-def env_json(name, default):
-    raw = os.environ.get(name)
-    return json.loads(raw) if raw else default
-
-
-with open(os.environ['FAKE_ORCH_LOG'], 'a') as log:
-    log.write(json.dumps(sys.argv[1:]) + '\n')
-
-tasks = env_json('FAKE_ORCH_TASKS', {{}})
-missing = {{name.strip() for name in os.environ.get('FAKE_ORCH_MISSING', '').split(',')
-          if name.strip()}}
-default_status = os.environ.get('FAKE_ORCH_STATUS', 'DISPATCHED')
-status_map = env_json('FAKE_ORCH_STATUS_MAP', {{}})
-paths_map = env_json('FAKE_ORCH_PATHS', {{}})
-acceptance_map = env_json('FAKE_ORCH_ACCEPTANCE', {{}})
-deps_map = env_json('FAKE_ORCH_DEPS', {{}})
-locks_map = env_json('FAKE_ORCH_LOCKS', {{}})
-
-
-def status_of(ident):
-    return status_map.get(ident, default_status)
-
-
-def paths_of(ident):
-    return paths_map.get(
-        ident, tasks.get(ident, {{}}).get('paths', []))
-
-
-def acceptance_of(ident):
-    return acceptance_map.get(
-        ident, tasks.get(ident, {{}}).get('acceptance', []))
-
-
-def deps_of(ident):
-    return deps_map.get(
-        ident, tasks.get(ident, {{}}).get('dependencies', []))
-
-
-if sys.argv[1:3] == ['task', 'show']:
-    ident = sys.argv[3]
-    if ident in missing or (tasks and ident not in tasks):
-        print('no such task', file=sys.stderr)
-        raise SystemExit(1)
-    print(f"# {{ident}} — test task")
-    print()
-    print(f"Status: {{status_of(ident)}}")
-    print('Description: synthetic')
-    print('Allowed paths:')
-    paths = paths_of(ident)
-    for path in paths or ['(none)']:
-        print(f'- {{path}}')
-    print()
-    print('Dependencies:')
-    for dependency in deps_of(ident) or ['None']:
-        print(f'- {{dependency}}')
-    print()
-    print('Acceptance criteria:')
-    for criterion in acceptance_of(ident) or ['(none)']:
-        print(f'- [ ] {{criterion}}')
-    raise SystemExit(0)
-
-if sys.argv[1:3] == ['task', 'list']:
-    for ident in tasks:
-        print(f"{{ident}}\t{{status_of(ident)}}\ttest task")
-        print('  paths: ' + ', '.join(paths_of(ident)))
-        print('  locks: ' + ', '.join(locks_map.get(ident, paths_of(ident))))
-        print('  retries: 0')
-    raise SystemExit(0)
-
-if sys.argv[1:3] in (['task', 'ready'], ['task', 'dispatch']):
-    if os.environ.get('FAKE_ORCH_FAIL_TRANSITION') == '1':
-        print('transition refused', file=sys.stderr)
-        raise SystemExit(1)
-    raise SystemExit(0)
-raise SystemExit(0)
-'''.format(python=PY)
-
 PROJECT = """# Project configuration
 
 - 允许改动路径：`a.txt`、`b.txt`、`c.txt`、`d.txt`、`docs/`、`tests/`、`scripts/`
@@ -537,7 +454,6 @@ def _git(where, *args, check=True):
 
 class BatchCase(unittest.TestCase):
     edition = 'github'
-    orchestrator = False
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -553,7 +469,6 @@ class BatchCase(unittest.TestCase):
         self.gh = self._executable('gh', GH)
         self.gh_state = self.fake_state / 'gh.json'
         self.journal = self.root / 'journal.json'
-        self.orch_log = self.root / 'orchestrator-calls.jsonl'
         self.origin = self.root / 'origin.git'
         self.repo = self.root / 'repo'
         self._repository()
@@ -567,7 +482,6 @@ class BatchCase(unittest.TestCase):
             'BATCH_GH': json.dumps([PY, '-S', str(self.gh)]),
             'FAKE_OPENCODE_STATE': str(self.fake_state),
             'FAKE_GH_STATE': str(self.gh_state),
-            'FAKE_ORCH_LOG': str(self.orch_log),
         })
         for name in ('GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_DIR',
                      'GIT_WORK_TREE', 'GIT_COMMON_DIR'):
@@ -595,10 +509,6 @@ class BatchCase(unittest.TestCase):
             PROJECT.format(edition=self.edition))
         (self.repo / 'base.txt').write_text('base\n')
         files = ['base.txt', 'docs/PROJECT.md']
-        if self.orchestrator:
-            (self.repo / 'scripts').mkdir()
-            (self.repo / 'scripts' / 'orchestrator.py').write_text(ORCHESTRATOR)
-            files.append('scripts/orchestrator.py')
         _git(self.repo, 'add', *files)
         _git(self.repo, 'commit', '-q', '-m', 'base')
         _git(self.repo, 'remote', 'add', 'origin', str(self.origin))
@@ -648,23 +558,10 @@ class BatchCase(unittest.TestCase):
     def write_plan(self, plan):
         path = self.root / 'plan.json'
         path.write_text(json.dumps(plan))
-        self._plan_for_env = plan
         return path
-
-    def _task_env(self):
-        plan = getattr(self, '_plan_for_env', None)
-        if not plan or plan.get('edition') == 'local' or 'tasks' not in plan:
-            return {}
-        mapping = {}
-        for task in plan.get('tasks') or []:
-            mapping[task['id']] = {'paths': task.get('paths') or [],
-                                   'acceptance': task.get('acceptance') or [],
-                                   'dependencies': []}
-        return {'FAKE_ORCH_TASKS': json.dumps(mapping)}
 
     def cli(self, *args, extra=None):
         env = dict(self.env)
-        env.update(self._task_env())
         if extra:
             env.update(extra)
         return subprocess.run([PY, str(SCRIPT), *args], cwd=self.root, env=env,
@@ -1779,26 +1676,25 @@ class InputErrorTests(BatchCase):
         self.assertIn(('post', ('<python>', '-m', 'unittest', 'discover', '-s',
                                 'tests')), commands)
         self.assertIn(('post', ('<python>', '-m', 'py_compile',
-                                'scripts/orchestrator.py',
                                 'scripts/validate_kit.py')), commands)
-        self.assertNotIn(
-            ('post', ('<python>', 'scripts/orchestrator.py', 'backup')),
-            commands)
+        # The retired scheduler's archive backup is not a verification command.
+        self.assertFalse([item for item in commands
+                          if 'scripts/orchestrator.py' in item[1]])
         self.assertTrue(all(stage == 'post' for stage, _ in commands))
 
-    def test_all_four_default_commands_in_post_merge_passes(self):
+    def test_all_default_commands_in_post_merge_passes(self):
+        # The retired scheduler's archive `backup` is no longer a default command;
+        # the quick, full-regression and static commands are the whole set.
         self.append_project(
             '## 验证命令\n\n'
             '- 快速测试：`python scripts/validate_kit.py`\n'
             '- 完整回归：`python -m unittest discover -s tests`\n'
-            '- 静态检查：`python -m py_compile a.py b.py`\n'
-            '- 合并后必须执行：`python scripts/orchestrator.py backup`\n')
+            '- 静态检查：`python -m py_compile a.py b.py`\n')
         plan = self.plan([self.task('T1', 'a.txt')])
         plan['finalize']['post_merge_verify'] = [
             [PY, 'scripts/validate_kit.py'],
             [PY, '-m', 'unittest', 'discover', '-s', 'tests'],
-            [PY, '-m', 'py_compile', 'a.py', 'b.py'],
-            [PY, 'scripts/orchestrator.py', 'backup']]
+            [PY, '-m', 'py_compile', 'a.py', 'b.py']]
         check = self.cli('check', '--plan', str(self.write_plan(plan)))
         self.assertEqual(check.returncode, 0, check.stderr)
 
@@ -2651,7 +2547,7 @@ class ObservedIntegratedHeadTests(BatchCase):
             return git(where, *args, **kwargs)
 
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, {**self.env, **self._task_env()}, clear=True), \
+        with mock.patch.dict(os.environ, self.env, clear=True), \
                 mock.patch.object(delivery, '_git', side_effect=hold_index_for_abort), \
                 redirect_stdout(out), redirect_stderr(err):
             code = delivery.main(['run', '--plan', str(self.write_plan(plan)),

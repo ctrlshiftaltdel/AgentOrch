@@ -310,7 +310,7 @@ jobs:
       - name: Syntax check
         run: >-
           uv run python -c "import glob, py_compile, sys; files = list(sys.argv[1:]) + sorted(glob.glob('scripts/update_agentorch/*.py')) + sorted(glob.glob('scripts/self_improvement/*.py')); [py_compile.compile(f, doraise=True) for f in files]; print('syntax ok: %d files' % len(files))"
-          scripts/orchestrator.py scripts/validate_kit.py scripts/check_drift.py
+          scripts/validate_kit.py scripts/check_drift.py
           scripts/delivery_risk.py scripts/batch_delivery.py
           scripts/architecture/check.py scripts/architecture/contract.py
           scripts/architecture/report.py scripts/architecture/rules.py

@@ -116,12 +116,10 @@ class ScenarioBehaviourTests(unittest.TestCase):
         cls.workdir = tempfile.TemporaryDirectory()
         cls.vk = runner._load_module('talkdnd_lessons_validate_kit',
                                      runner.SCRIPTS / 'validate_kit.py')
-        cls.orch = runner._load_module('talkdnd_lessons_orchestrator',
-                                       runner.SCRIPTS / 'orchestrator.py')
         selected = runner.select_scenarios(list(NEW_SCENARIOS))
         cls.results = {result.scenario.id: result
                        for result in runner.run_scenarios(selected, cls.workdir.name,
-                                                          vk=cls.vk, orch=cls.orch)}
+                                                          vk=cls.vk)}
 
     @classmethod
     def tearDownClass(cls):
