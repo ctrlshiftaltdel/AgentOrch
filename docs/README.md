@@ -44,21 +44,19 @@
 
 **第 1 步 A · 装进新项目**（先从本仓库 Releases 下载最新的正式发行包解压备好；正式 Release 资产名形如 `AgentOrch-1.7.0.zip`，包内顶层目录同名；日期构建则是 `agentorch-YYYYMMDD.zip`。细节见 3.1）：
 
-> 从 AgentOrch 仓库的 Releases 下载最新的发行包并解压，把包内顶层目录（如 AgentOrch-1.7.0/ 或 agentorch-YYYYMMDD/）的全部内容装进我的项目根（保留 scripts/、editions/、templates/ 的相对路径）。装完列出顶层目录给我确认。
+> 从 AgentOrch 仓库的 Releases 下载最新的发行包并解压，把包内顶层目录（如 AgentOrch-4.0.0/ 或 agentorch-YYYYMMDD/）的全部内容装进我的项目根（保留 kit/、scripts/、templates/ 的相对路径）。装完列出顶层目录给我确认。
 
 **第 1 步 B · 引入旧项目**（旧项目专用，代替第 1 步 A；发行包解压到项目外的临时目录，细节见第 4 节路径二）：
 
 > 这是把 Agent-Orchestration 套件引入我的旧项目，分四步做，全程不许覆盖我项目的现有文件：
-> 1. 先把发行包解压到项目外的临时目录（不要解压进我的项目根），再读解压包里的 kit/orchestration.md 的会话入口、AGENTS.md，以及 editions/github/master.md 的「已有项目接入」章节；给我用三句话概括这套流程的角色分工与合并门。
-> 2. 用上一步解压出的包对照发行包文件清单（AGENTS.md、LICENSE.md、VERSION.md、kit/orchestration.md、editions/、templates/、scripts/、tests/）逐个检查我的项目里哪些位置会重名或被覆盖，输出冲突清单给我。
+> 1. 先把发行包解压到项目外的临时目录（不要解压进我的项目根），再读解压包里的 kit/orchestration.md 的会话入口、AGENTS.md，以及 kit/master.md 的「已有项目接入」章节；给我用三句话概括这套流程的角色分工与合并门。
+> 2. 用上一步解压出的包对照发行包文件清单（AGENTS.md、LICENSE.md、VERSION.md、kit/、templates/、scripts/、tests/）逐个检查我的项目里哪些位置会重名或被覆盖，输出冲突清单给我。
 > 3. 经我确认后引入：无冲突的文件直接复制到位；与我已有文件重名的（尤其 AGENTS.md、LICENSE.md 和 docs/、scripts/、tests/ 里的同名文件），先给我看两边内容，按我决定的合并方式写入；套件的 scripts/ 与 tests/ 不得混进我项目自有的同名目录下已有的文件。
 > 4. 引入完成后列出项目根的最新状态给我复核。
 
-**第 2 步 · 选底座并初始化**：
+**第 2 步 · 填写项目配置并初始化**：
 
-> 编辑 docs/PROJECT.md：这是待填模板，把所有 FILL_IN 换成实际内容，edition 填 github。然后运行 `validate_kit.py --init-plan` 生成 docs/PLAN.md，并运行结构自检把完整输出给我看。
-
-使用 `github` 底座时，按第 4 节路径一中的 GitHub 初始化步骤生成设计计划。
+> 复制 templates/project.md 到 docs/PROJECT.md，把所有 FILL_IN 换成实际内容。然后运行 `validate_kit.py --init-plan` 生成 docs/PLAN.md，并运行结构自检把完整输出给我看。
 
 **第 3 步 · 登记并派发第一条任务**：
 
@@ -87,30 +85,21 @@
 | 让 ETR / 评价可信度参与 Execution / Reviewer 候选排序，并确认 Master 仍手动 | [下一阶段治理与 Agent 性能设计 §7–§9](design/next-phase-governance-and-agent-performance.md) |
 | 找各治理文档入口 | 第 12 节 |
 
-## 2. 受支持的底座与 local 退场
+## 2. 交付载体（GitHub）与 Format 2.0 收口
 
-主线和下一代安装包**只提供 `github` 底座**：Issue 任务单 + Draft PR + CI。核心契约与底座无关，角色权限、审查门、禁改路径与证据标准完全一致，只有任务载体与证据来源由底座决定。底座由 [docs/PROJECT.md](PROJECT.md) 的 `edition` 决定，**唯一受支持的取值是 `github`**；缺失、为空、重复声明、非法字符串或文件不可读时停止执行并报告实际值与修复位置，不得猜测或按默认值继续。
+`v4.0.0`（`Format 2.0`）采用纯 GitHub 架构：全部 6 份随包规则文件收口在 `kit/`（`kit/orchestration.md`、`kit/master.md`、`kit/execution.md`、`kit/issue-template.md`、`kit/pr-template.md`、`kit/active-task-registry.md`），不再使用 `editions/` 目录或 `docs/PROJECT.md` 的 `edition` 路由键。Issue 任务单 + Draft PR + CI 是唯一的任务载体与证据来源。
 
-| 维度 | `github`（[说明](../editions/github/master.md)） |
+| 维度 | GitHub 载体（[手册](../kit/master.md)） |
 | --- | --- |
 | 形态 | 托管平台，Issue + Draft PR + CI |
-| 任务载体 | 每个任务一个 Issue，正文五节 |
+| 任务载体 | 每个任务一个 Issue，正文五节（`kit/issue-template.md`） |
 | 锁 / 防冲突 | Issue 内 `ORCH-TASK-REGISTRY` 登记块 + 开放 PR 同文件检查；具名资源只能协作登记，不具原子性 |
 | 主要证据 | CI 结果、PR 评论、head SHA |
 | 协作范围 | 多人、多地点，可异地接手 |
 | 外部依赖 | GitHub 仓库、平台权限、CI 工作流 |
 | 主要代价 | 依赖平台可用性，公开内容必须脱敏 |
 
-### `local` 退场与旧版留存
-
-`local`（SQLite 任务库 `.orchestration/state.sqlite3`、原子路径锁）已按项目所有者 2026-11-23 的决定从主线与下一代安装包退场：主线 CLI、批次入口与发行入口不再提供 SQLite 任务调度，发行包也不再包含 `editions/local/`。既有 local 安装有两条明确去向：
-
-- **固定旧版（推荐用于仍在运行的旧项目）**：留在被验证的 Release `v2.0.0`（tag `v2.0.0`）上继续运行，不要升级本套件。旧的 local 命令、任务库与原子路径锁都以该版本为准。
-- **跟进主线**：按 [kit/orchestration.md 第 6 节](../kit/orchestration.md#6-底座切换与-local-退场) 做**一次性、单向、禁止双写**的 `local` → `github` 迁移，由项目所有者批准；迁移完成前旧库保持只读归档。
-
-**单次回退**：已经升级到本主线后要回到旧行为，只能整体回退到 Release `v2.0.0`（重新安装该 Release 的发行包并按该版本手册恢复任务库）。主线不提供 `github` → `local` 的同步回退，也不把 Issue / PR 状态导回 SQLite。
-
-下一发是 **3.0.0 MAJOR 候选（未发布）**：它是 `local` 退场后的 GitHub-only 发行。v2.0.0 资产已实测可在其自身版本内初始化 SQLite 任务库并完成 `task add` / `ready` / `dispatch`；v2.0.0 自带的自动更新器对 3.0.0 会因 `editions/local/` 被判为上游删除而停止（`STOPPED_CONFLICT` / `HD-09`，零写入），迁移必须走人工路径，见 [升级说明第 18 节](upgrade.md#18-迁移十一候选-300github-only-major-与旧版留存)。
+上一代 `v3.x`（`Format 1.7`）稳定线保留在 `v3.1.0`；从 `v3.x` 升级到 `v4.0.0`（`Format 2.0`）的路径迁移与清理步骤见 [升级说明第 19 节](upgrade.md#19-迁移十二v3xformat-17v400format-20纯-github-化整合major)。
 
 并发不设固定数量：**按当前机器性能动态判断**，只要任务可并行且 CPU / 内存 / 磁盘 / 测试资源仍有余量，就可以并行；同一 Worktree 同一时刻只允许一个测试进程。
 
@@ -124,9 +113,9 @@
 
 | 话术（对 Agent 说） | Agent 执行的命令 | 预期证据 |
 | --- | --- | --- |
-| "把套件装进我的项目…" | 从 Releases 下载发行包并解压，把包内顶层目录（`AgentOrch-<X.Y>/` 或 `agentorch-YYYYMMDD/`）内容复制到项目根 | 顶层目录清单：`scripts/`、`editions/`、`templates/`、`docs/PROJECT.md` 等 |
-| "编辑 docs/PROJECT.md…然后初始化设计计划" | 编辑 `docs/PROJECT.md`（`edition: github`）；`uv run python scripts/validate_kit.py --init-plan` | 退出码 0；输出含 `Created docs/PLAN.md from templates/plan.md`（已存在时 `kept unchanged`） |
-| "检查项目配置是否填完" | `uv run python scripts/validate_kit.py --project-ready` | 退出码 0；无 `FILL_IN` 占位符且 `edition` 为 `github` |
+| "把套件装进我的项目…" | 从 Releases 下载发行包并解压，把包内顶层目录（`AgentOrch-<X.Y.Z>/` 或 `agentorch-YYYYMMDD/`）内容复制到项目根 | 顶层目录清单：`kit/`、`scripts/`、`templates/`、`docs/PROJECT.md` 等 |
+| "编辑 docs/PROJECT.md…然后初始化设计计划" | 编辑 `docs/PROJECT.md`；`uv run python scripts/validate_kit.py --init-plan` | 退出码 0；输出含 `Created docs/PLAN.md from templates/plan.md`（已存在时 `kept unchanged`） |
+| "检查项目配置是否填完" | `uv run python scripts/validate_kit.py --project-ready` | 退出码 0；无 `FILL_IN` 占位符 |
 | "创建并登记第一个任务" | `gh issue create --title … --body-file …`，在正文写入完整任务包；开工前写入 `ORCH-TASK-REGISTRY` 登记块 | Issue 编号与 URL；登记块含 `status` / `locked_paths` / `branch` / `head_sha` |
 | "检查是否有路径冲突" | `gh pr list --state open --json number,headRefName,files` | 开放 PR 列表；与本次 `locked_paths` 相交即为冲突，派发失败 |
 | "运行结构自检并告诉我退出码" | `uv run python scripts/validate_kit.py` | 退出码 0；`Kit validation passed (… required files checked; …)` |
@@ -142,7 +131,7 @@ unzip /path/to/AgentOrch-2.0.0.zip -d /tmp/agentorch-kit
 cp -r /tmp/agentorch-kit/AgentOrch-2.0.0/. your-project/ && cd your-project
 ```
 
-随后编辑 `docs/PROJECT.md`，至少填好 `edition: github`、允许 / 禁改路径和验证命令；发行包里的该文件是带 `FILL_IN` 的待填模板。
+随后编辑 `docs/PROJECT.md`，至少填好允许 / 禁改路径和验证命令；发行包里的该文件是带 `FILL_IN` 的待填模板（`templates/project.md`）。
 
 **旧项目注意**：本节命令适用于新建项目；已有代码的仓库**不要**在项目根直接解压覆盖（可能盖掉你自己的 README / LICENSE / docs / scripts），改走第 4 节路径二的"先读方法、临时解压、冲突盘点、不覆盖引入"流程。
 
@@ -157,28 +146,22 @@ uv run python -m unittest discover -s tests
 
 `validate_kit.py --init-plan` 只生成 `docs/PLAN.md`（已存在时不覆盖），不会创建任何 `.orchestration/` 任务库；旧本地调度器 `scripts/orchestrator.py` 已退场删除（#321），任务载体全部为 GitHub Issue / PR。
 
-`docs/PROJECT.md` 中的 `edition` 只能写 `github`，值要单独成行、不要追加其它文字。旧格式报错示例（退出码 1）：
-
-```text
-ERROR: docs/PROJECT.md: key `edition` is 'local'; edition `local` is not supported by this kit: ...
-```
-
 ## 4. 三条落地路径
 
-本节命令同样可以用话术交给 Agent 执行——对照关系同 3.0；Agent 不会替你做授权决策（底座迁移、发布），那些仍由你拍板。
+本节命令同样可以用话术交给 Agent 执行——对照关系同 3.0；Agent 不会替你做授权决策（发布等），那些仍由你拍板。
 
 ### 路径一：空目录启动新项目
 
 目标：从一句想法走到项目章程、首批任务与第一个可运行切片。
 
-1. 按第 3 节把套件放入空目录，`docs/PROJECT.md` 填 `edition: github`。
-2. 运行 `uv run python scripts/validate_kit.py --init-plan`：`--init-plan` 会从 `templates/plan.md` 复制出 `docs/PLAN.md`，先在这份**设计目标**文件里写清问题、目标、原则、边界与全局验收，同时校验 `edition = github`。需要阶段计划时把 `templates/implementation-plan.md` 复制到 `docs/`，在那里写阶段目标、任务顺序与状态。
-3. 在 Master Agent 会话中加载 [editions/github/master.md](../editions/github/master.md)，按提示词澄清目标、产出章程、拆出 1–3 个最小任务。
+1. 按第 3 节把套件放入空目录，复制 `templates/project.md` 到 `docs/PROJECT.md` 并填写项目配置。
+2. 运行 `uv run python scripts/validate_kit.py --init-plan`：`--init-plan` 会从 `templates/plan.md` 复制出 `docs/PLAN.md`，先在这份**设计目标**文件里写清问题、目标、原则、边界与全局验收。需要阶段计划时把 `templates/implementation-plan.md` 复制到 `docs/`，在那里写阶段目标、任务顺序与状态。
+3. 在 Master Agent 会话中加载 [kit/master.md](../kit/master.md)，按提示词澄清目标、产出章程、拆出 1–3 个最小任务。
 4. 若想法本身还很模糊，先走 [templates/project-charter.md](../templates/project-charter.md) 的章程引导流程，再进入任务拆解。
 
-#### GitHub 项目初始化设计计划
+#### 初始化设计计划
 
-在套件的 `docs/PROJECT.md` 中明确写入 `` - `edition`: `github` ``，然后用 `validate_kit.py --init-plan` 生成设计计划。这个入口适用于新项目，也适用于需要补齐设计计划的已有 GitHub 项目。
+运行 `validate_kit.py --init-plan` 生成设计计划。这个入口适用于新项目，也适用于需要补齐设计计划的已有项目。
 
 平铺安装使用下列命令，工作目录为项目根目录。
 
@@ -196,13 +179,13 @@ python agentorch/scripts/validate_kit.py --init-plan
 
 缺少有效的 GitHub 底座声明、模板缺失、目标为符号链接或路径不可写时，命令打印诊断并以退出码 1 结束。生成前发现历史根 `PLAN.md` 时，按第 10.6 节的提示迁移，退出码也是 1。
 
-原 `scripts/orchestrator.py init` / `init-plan` 已于 #321 并入 `validate_kit.py --init-plan` 并删除旧调度器：只生成 `docs/PLAN.md`，不创建 `.orchestration/` 任务库。生成设计计划后，按 [GitHub 底座手册](../editions/github/master.md) 准备项目章程和 Issue。旧 `local` 安装固定使用 Release `v2.0.0`，本主线不为它初始化任务库。
+原 `scripts/orchestrator.py init` / `init-plan` 已于 #321 并入 `validate_kit.py --init-plan` 并删除旧调度器：只生成 `docs/PLAN.md`，不创建 `.orchestration/` 任务库。生成设计计划后，按 [GitHub 底座手册](../kit/master.md) 准备项目章程和 Issue。旧 `local` 安装固定使用 Release `v2.0.0`，本主线不为它初始化任务库。
 
 ### 路径二：接入已有仓库
 
 目标：在不破坏既有规则、**不覆盖旧项目任何重要文件**的前提下接入套件，恢复真实进度，再继续推进。对 Agent 说的话术见快速上手「第 1 步 B」，本节是它背后的完整步骤：
 
-1. **Agent 先读方法，再动手**：读 [kit/orchestration.md](../kit/orchestration.md) 的会话入口、[AGENTS.md](../AGENTS.md) 与 [editions/github/master.md](../editions/github/master.md) 的「已有项目接入」章节，理解角色分工、合并门与证据要求后，才允许改你的项目。
+1. **Agent 先读方法，再动手**：读 [kit/orchestration.md](../kit/orchestration.md) 的会话入口、[AGENTS.md](../AGENTS.md) 与 [kit/master.md](../kit/master.md) 的「已有项目接入」章节，理解角色分工、合并门与证据要求后，才允许改你的项目。
 2. **受限新安装与同来源升级**：仅当目标是专属、干净的 Git linked worktree、没有其他写入者且调用者显式声明时，隔离入口才允许把经官方 Release 校验的字节写入 `agentorch/`，并在根 `AGENTS.md` 追加唯一受管区块。升级只在“同来源且可重新认证”时可用：安装器按本地清单的 Format 提示取回旧版官方 Release，并要求已安装文件逐项匹配后才写入差异；本地 `MANIFEST.json` 与哈希不单独授权写入。声明是前提，不是强制隔离证明；显式跨进程回滚只在绑定记录复核通过时恢复，否则失败关闭，且不声称同 UID 强隔离。
 3. **旧根布局（受限迁移切片）**：默认保留旧文件，不自动删除、移动或覆盖；本地清单及哈希不能独立证明文件归属。唯一例外是旧根每个发布成员（含根 `MANIFEST.json`）与 APPLY 内重新获取并校验的官方历史 Release 逐字节一致、无本地修改、目标 `agentorch/` 不存在或为空且目标版本不低于历史版本：此时只新增 `agentorch/`，旧根保留原路径原字节（包括不写旧根 `AGENTS.md` 的受管区块）。任一不匹配、缺历史资产、目标冲突、符号链接 / 非普通文件或路径越界都保持 `STOPPED_CONFLICT` 且零写入。旧入口的直接调用不在支持范围，本套件不声称已在技术上阻止这类调用。真实官方历史 Release 资产、真实下游与跨平台的跨进程回滚、普通非 linked worktree 与跨平台能力仍未完成，AC-9 未通过。
 4. **人工评估接入**：盘点宿主规则与文件冲突，并由项目所有者决定后续；[升级指南](upgrade.md)记录当前限制。计划结果不是安装安全、并发隔离、真实运行时入口或跨平台回滚成功的证明。
@@ -213,12 +196,12 @@ python agentorch/scripts/validate_kit.py --init-plan
 
 入口：[kit/orchestration.md 第 6 节「底座切换与 local 退场」](../kit/orchestration.md#6-底座切换与-local-退场)。四步概览：
 
-1. **冻结写入并导出 Issue**：停止 `local` 派发与状态变更，记录切换点的主分支 SHA 与任务库备份位置；每个未完成任务按 [ISSUE-TEMPLATE.md](../editions/github/issue-template.md) 的五节导出一个 Issue，已完成任务只归档摘要。
+1. **冻结写入并导出 Issue**：停止 `local` 派发与状态变更，记录切换点的主分支 SHA 与任务库备份位置；每个未完成任务按 [ISSUE-TEMPLATE.md](../kit/issue-template.md) 的五节导出一个 Issue，已完成任务只归档摘要。
 2. **建立平台保护与 CI**：配置默认分支保护、必需检查与 PR 模板，使合并门由平台强制执行。
 3. **登记块接管锁**：开工前在 Issue 写 `ORCH-TASK-REGISTRY` 登记块，并检查所有开放 PR 的变更文件是否与 `locked_paths` 相交；两者都通过才算取得锁。
 4. **切换点一次性完成**：状态映射、证据迁移、合并后主分支重验一次做完；迁移后所有状态只写入 Issue / PR，任务库转为只读归档。
 
-迁移完成后，按 `github` 底座的启动提示词继续：[master.md 的“新项目启动”章节](../editions/github/master.md) 或 [master.md 的“已有项目接入”章节](../editions/github/master.md)。迁移是单向的，本套件不提供 `github` → `local` 的自动回退；确需回退只能整体回到已验证的 Release `v2.0.0`。
+迁移完成后，按 `github` 底座的启动提示词继续：[master.md 的“新项目启动”章节](../kit/master.md) 或 [master.md 的“已有项目接入”章节](../kit/master.md)。迁移是单向的，本套件不提供 `github` → `local` 的自动回退；确需回退只能整体回到已验证的 Release `v2.0.0`。
 
 ## 5. 目录结构
 
@@ -252,7 +235,7 @@ python agentorch/scripts/validate_kit.py --init-plan
 
 发行包只包含 `scripts/validate_kit.py` 的 `REQUIRED` 清单所列文件：1.7.1 桥接包、2.0.0 与候选 3.0.0 都**不打包任何 `docs/` 文件**，核心契约随包放在 `kit/orchestration.md`；其余 `docs/` 内容（设计稿、阶段计划、升级说明等）都不打包。
 
-**核心只有一份，底座只做增量。** `AGENTS.md` 与核心契约 `kit/orchestration.md`（1.7.1 桥接包、2.0.0 与候选 3.0.0；仓库里的 `docs/orchestration.md` 只是路径指针）定义与底座无关的契约；现行 `editions/github/` 只能细化命令、模板和载体操作，不得复制或改写出另一套核心条款。底座手册与核心契约冲突时，以核心契约为准。自候选 3.0.0 起发行包不再包含 `editions/local/`。
+**核心只有一份，全部 6 份随包规则收口在 `kit/`。** `AGENTS.md` 与 `kit/orchestration.md` 定义核心契约，`kit/master.md`、`kit/execution.md`、`kit/issue-template.md`、`kit/pr-template.md` 与 `kit/active-task-registry.md` 细化 GitHub 工作流操作与载体模板，不得复制或改写出另一套核心条款。手册与核心契约冲突时，以核心契约为准。自 Format 2.0 起不再使用 `editions/` 目录或 `docs/PROJECT.md` 的 `edition` 路由键。
 
 ## 6. 配置
 
@@ -285,7 +268,7 @@ python agentorch/scripts/validate_kit.py --init-plan
 | `python scripts/validate_kit.py --init-plan` | 可用（仅复制 `templates/plan.md` → `docs/PLAN.md`，不建 `.orchestration/`） | 拒绝（退出码 1），给出固定 `v2.0.0` / 迁移指引，零写入 | 拒绝（退出码 1），给出诊断与修复位置，零写入 |
 | `python scripts/validate_kit.py` | 校验套件与仓库结构，退出码 0 | 报错退出（退出码 1） | 报错退出（退出码 1） |
 
-`github` 底座的任务登记与调度全部由 Issue / PR 承载：新建任务按 [editions/github/issue-template.md](../editions/github/issue-template.md) 写 Issue，执行按 [editions/github/execution.md](../editions/github/execution.md) 推进。
+任务登记与调度全部由 GitHub Issue / PR 承载：新建任务按 [kit/issue-template.md](../kit/issue-template.md) 写 Issue，执行按 [kit/execution.md](../kit/execution.md) 推进。
 
 ### 6.3 私有目录：`.local/`
 
@@ -338,7 +321,7 @@ uv run python scripts/report_metrics.py --gold-sample --since 2026-01-01 --until
 - **合约模板是否仍问对问题**：`templates/design.md`、`templates/milestone-audit.md`、`templates/contract-decision-log.md` 的必备章节缺一即失败，模板内的相对链接断链也失败（章节缺失会被静默当成“不需要回答”，因此单列一项检查）。
 - **能力登记与指标模板是否仍问对问题**：`templates/runtime-capability.md` 的身份 / 能力矩阵 / 扩展边界 / `UNKNOWN` 与重测 / 权限范围 / 证据与限制，以及 `templates/metrics.md` 的阅读规则 / 公共定义 / 指标定义 / 缺失与覆盖率 / 报告契约 / 金样本 / 限制，缺章节同样失败。
 - **发行包清单是否自洽**：根目录存在 `MANIFEST.json`（发行包内）时，校验其结构、分类、路径可解析与 `REQUIRED` 集合一致；SHA-256 与大小在纯净包与上游 checkout 严格比较，在下游项目只校验结构（见下方“三种树”）。仓库根目录没有该文件，检查自动跳过，不误报。
-- **发行底座结构**：`editions/github` 必须提供 5 个文件（`master.md`、`execution.md`、`issue-template.md`、`pr-template.md`、`active-task-registry.md`）；缺失或出现多余文件都会失败，`editions/local` 不得留在发行包或仓库中。
+- **随包规则目录结构（Format 2.0）**：`kit/` 必须提供全部 6 个随包规则文件（`orchestration.md`、`master.md`、`execution.md`、`issue-template.md`、`pr-template.md`、`active-task-registry.md`）；缺失或出现多余文件都会失败，残留的 `editions/` 目录或 `docs/orchestration.md` 指针都会导致校验失败关闭。
 - **治理概念是否真实存在**：核心编排文档必须出现 `PR_OPEN`、合并门 G1–G6、运行时能力契约 C1–C4；文档整体必须出现主要状态名。
 - **`edition` 是否合法**：`docs/PROJECT.md` 必须有该键，且值为 `github`；`local` 或其它值都判为失败。
 - **相对链接是否可解析**：扫描所有 Markdown 链接，断链即失败（外部 URL 与锚点除外）。
@@ -703,8 +686,8 @@ uv run python -m scripts.update_agentorch.entry --project . \
 | [docs/architecture/repository-map.md](architecture/repository-map.md) | 判断某个文件 / 目录归谁负责、是否随包发布、当前是否权威 | 按地图定位权威文件；承担规则时回到对应权威位置 |
 | [docs/architecture/document-lifecycle.md](architecture/document-lifecycle.md) | 新增、修改、弃用、迁移、归档或删除文档之前 | 按状态转换与 `outdated` 条件登记；不凭印象改状态 |
 | [docs/PROJECT.md](PROJECT.md) | 初始化项目或调整范围 / 验证命令时 | 填好 `edition`、路径边界、验证命令与并发策略 |
-| [editions/github/master.md](../editions/github/master.md) | 当前底座的日常操作 | 按底座手册创建、派发、审查、合并任务 |
-| [editions/github/issue-template.md](../editions/github/issue-template.md) | 在 `github` 底座创建任务单时 | 按五节写 Issue，缺一节不得进入 `READY` |
+| [kit/master.md](../kit/master.md) | Master 日常操作 | 按手册创建、派发、审查、合并任务 |
+| [kit/issue-template.md](../kit/issue-template.md) | 创建任务单时 | 按五节写 Issue，缺一节不得进入 `READY` |
 | [templates/project-charter.md](../templates/project-charter.md) | 想法模糊、涉及新方向 / 多文件 / 新依赖 / 不可逆操作时 | 先澄清并签署项目章程，再拆任务 |
 | [templates/design.md](../templates/design.md) / [templates/contract-decision-log.md](../templates/contract-decision-log.md) | 冻结或修改跨模块契约之前 | 填冻结契约、登记决策（含影响任务与证据），再让下游任务依赖 |
 | [templates/milestone-audit.md](../templates/milestone-audit.md) | 阶段收口、契约变更或交接之前 | 逐类给结论并分类，`BLOCKING` / `NEEDS_HUMAN_DECISION` 未清不得宣布完成 |

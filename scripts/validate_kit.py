@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static validation for the Agent-Orchestration kit (core + the github edition)."""
+"""Static validation for the Agent-Orchestration kit (Format 2.0, pure GitHub)."""
 from pathlib import Path
 import argparse, fnmatch, hashlib, importlib.util, json, os, posixpath, re, runpy, stat, sys, tempfile
 
@@ -12,18 +12,14 @@ MANIFEST_DOC = 'MANIFEST.json'
 #   2. the file manifest of the release package built by scripts/build_release.py.
 # scripts/build_release.py parses THIS list to decide what to package, so there is
 # no second manifest to maintain. Keep it in sync whenever a versioned artifact is
-# added or removed. Files that must not ship (the rest of docs/, release/, the
-# release builder itself, .orchestration/, .worktrees/, .workbuddy/) are simply not
-# listed here. This bridge release ships the contract at `kit/orchestration.md`
-# again: the published v1.7.0 updater will not write anything under `docs/` and
-# stops if `kit/orchestration.md` disappears. `docs/orchestration.md` in this
-# repository is a non-shipped pointer, not a second contract.
+# added or removed. Files that must not ship (docs/, release/, the release builder
+# itself, .orchestration/, .worktrees/, .workbuddy/) are simply not listed here.
+# Format 2.0 consolidates all 6 shipped workflow rule files under `kit/`.
 REQUIRED = [
     'AGENTS.md', 'LICENSE.md', 'VERSION.md',
-    'kit/orchestration.md',
-    'editions/github/active-task-registry.md', 'editions/github/issue-template.md',
-    'editions/github/execution.md', 'editions/github/master.md',
-    'editions/github/pr-template.md',
+    'kit/active-task-registry.md', 'kit/execution.md',
+    'kit/issue-template.md', 'kit/master.md',
+    'kit/orchestration.md', 'kit/pr-template.md',
     'templates/architecture/README.md', 'templates/architecture/contract.example.json',
     'templates/batch-delivery.md',
     'templates/contract-decision-log.md', 'templates/design.md',
@@ -270,7 +266,7 @@ EXTERNAL_LINK_PREFIXES = ('http://', 'https://', 'mailto:', '#')
 # below, validation fails instead of silently accepting a second definition.
 CORE_DOC = 'kit/orchestration.md'
 TASK_PACKET_DOC = 'templates/task-packet.md'
-ISSUE_TEMPLATE_DOC = 'editions/github/issue-template.md'
+ISSUE_TEMPLATE_DOC = 'kit/issue-template.md'
 EVIDENCE_FIELD_ANCHOR = '证据条目（evidence item）字段'
 PACKET_FIELD_ANCHOR = '任务包结构化扩展字段'
 # Contract floor for `status`. A silently narrowed or extended enum is reported.
@@ -927,6 +923,7 @@ def _drift_module():
         return None
     spec = importlib.util.spec_from_file_location('check_drift_for_validate_kit', path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -1052,7 +1049,7 @@ MAP_EXCEPTION_HEADING = '例外登记'
 MAP_EXEMPT_PREFIXES = ('.local/', '.orchestration/', '.worktrees/', '.workbuddy/',
                        '__pycache__/', '.pytest_cache/', '.mypy_cache/', 'docs/images/')
 KEY_ROOT_FILES = ('AGENTS.md', 'LICENSE.md', 'README.md', 'VERSION.md')
-KEY_FILE_ROOTS = ('docs', 'editions', 'templates')
+KEY_FILE_ROOTS = ('docs', 'kit', 'templates')
 
 DOC_IMPACT_FIELD = 'documentation impact'
 DOC_IMPACT_STATUSES = ('UPDATE', 'NO_CHANGE', 'NOT_APPLICABLE')
@@ -1334,12 +1331,7 @@ def legacy_path_registry(text):
 # does not prove that the task exists, is approved, or still authorises the
 # exception. That fact must be established by the task carrier, not by this
 # offline validator.
-DEFERRAL_AUTHORISATIONS = {
-    ('kit/orchestration.md', 'docs/orchestration.md'): {
-        'task': '238',
-        'marker': '`DEFERRED`: #238 BRIDGE-1.7.1',
-    },
-}
+DEFERRAL_AUTHORISATIONS = {}
 DEFERRAL_MENTION_RE = re.compile(r'DEFERRED', re.IGNORECASE)
 
 
@@ -1766,6 +1758,7 @@ def _release_builder(root):
         return None
     spec = importlib.util.spec_from_file_location('build_release_for_validate_kit', path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     try:
         spec.loader.exec_module(module)
     except Exception:  # noqa: BLE001 - an unimportable builder fails the check closed
@@ -1858,29 +1851,34 @@ def validate_kit(root=ROOT, project_ready=False):
     if not isolated:
         errors.extend(check_release_manifest(root))
 
-    # Only the github edition ships. The retired local edition must not linger
-    # in the tree or the package: a leftover `editions/local/` would be a
-    # second, unsupported carrier inside the release.
-    github_files = ('active-task-registry.md', 'execution.md', 'issue-template.md',
-                    'master.md', 'pr-template.md')
-    if (root / 'editions' / 'local').exists():
-        errors.append('retired edition directory must be removed: editions/local '
-                      '(the mainline ships the github edition only)')
-    github_dir = root / 'editions' / 'github'
-    if not github_dir.is_dir():
-        errors.append('missing edition directory: editions/github')
+    # Format 2.0 consolidates all 6 shipped workflow files under `kit/` and
+    # eliminates `editions/` and the non-shipped `docs/orchestration.md` pointer.
+    # Any residual legacy directory or pointer fails closed.
+    if (root / 'editions').exists() or (root / 'editions').is_symlink():
+        errors.append('legacy editions/ directory must be removed: all 6 shipped workflow '
+                      'files now live under kit/ (Format 2.0)')
+    if (root / 'docs' / 'orchestration.md').exists() or (root / 'docs' / 'orchestration.md').is_symlink():
+        errors.append('legacy pointer docs/orchestration.md must be removed: the sole '
+                      'authoritative orchestration contract lives at kit/orchestration.md')
+    kit_files = (
+        'active-task-registry.md', 'execution.md', 'issue-template.md',
+        'master.md', 'orchestration.md', 'pr-template.md',
+    )
+    kit_dir = root / 'kit'
+    if not kit_dir.is_dir():
+        errors.append('missing kit directory: kit/')
     else:
         try:
-            actual = {p.name for p in github_dir.iterdir() if p.is_file()}
+            actual = {p.name for p in kit_dir.iterdir() if p.is_file()}
         except OSError as exc:
             code = exc.errno if isinstance(exc.errno, int) else 'unknown'
-            errors.append(f'cannot enumerate editions/github (errno {code})')
+            errors.append(f'cannot enumerate kit/ (errno {code})')
             actual = None
         if actual is not None:
-            for name in sorted(set(github_files) - actual):
-                errors.append(f'editions/github is missing file: {name}')
-            for name in sorted(actual - set(github_files)):
-                errors.append(f'editions/github contains unexpected file: {name}')
+            for name in sorted(set(kit_files) - actual):
+                errors.append(f'kit/ is missing file: {name}')
+            for name in sorted(actual - set(kit_files)):
+                errors.append(f'kit/ contains unexpected file: {name}')
 
     # The core orchestration document must really define the governance concepts it
     # is supposed to own: PR_OPEN (github-only state), merge gates G1-G6, runtime
@@ -1948,25 +1946,9 @@ def validate_kit(root=ROOT, project_ready=False):
             require_docs_impact=True,
         ))
 
-    # The edition selector is the routing key for the whole kit. It must be present
-    # and explicit: silently defaulting would run a project on the wrong task carrier.
-    config_path = root / 'docs/PROJECT.md'
-    if config_path.is_file():
-        config_text = config_path.read_text(encoding='utf-8')
-        match = re.search(r'^\s*[-*]\s*`?edition`?\s*[:：]\s*`?([A-Za-z0-9_-]+)`?', config_text, re.M)
-        if not match:
-            errors.append('docs/PROJECT.md is missing the `edition` key '
-                          "(expected `edition`: `github`)")
-        else:
-            edition_value = match.group(1)
-            if edition_value == 'local':
-                errors.append("docs/PROJECT.md `edition` is the retired value 'local': "
-                              'the mainline ships the github edition only; stay on Release '
-                              'v2.0.0 or run the one-time migration in '
-                              'kit/orchestration.md section 6')
-            elif edition_value != 'github':
-                errors.append("docs/PROJECT.md `edition` must be 'github', "
-                              f"got {edition_value!r}")
+    # Format 2.0 is pure GitHub: `docs/PROJECT.md` no longer requires an `edition`
+    # routing key. Legacy path links targeting `editions/` or `docs/orchestration.md`
+    # fail closed in the relative link scan below.
 
     # Governance concepts are only meaningful in documentation. Scan document-class
     # files (*.md / *.txt) and skip code dirs and binaries so the check cannot be
@@ -2015,7 +1997,13 @@ def validate_kit(root=ROOT, project_ready=False):
             if target.startswith(('http://', 'https://', 'mailto:', '#')):
                 continue
             target = target.split('#', 1)[0]
-            if target and not (md.parent / target).exists():
+            if not target:
+                continue
+            resolved_rel = posixpath.normpath(posixpath.join(rel.parent.as_posix(), target))
+            if resolved_rel == 'docs/orchestration.md' or resolved_rel == 'editions' \
+                    or resolved_rel.startswith('editions/'):
+                errors.append(f'{rel.as_posix()}: unupdated legacy path link: {target}')
+            elif not (md.parent / target).exists():
                 # Report the repository-relative path in POSIX form on every
                 # platform: the error text is an assertion target, and a host
                 # separator (Windows `\`) would make the same break look like a
@@ -2025,7 +2013,7 @@ def validate_kit(root=ROOT, project_ready=False):
         cfg_path = root / 'docs' / 'PROJECT.md'
         if not cfg_path.is_file():
             errors.append('docs/PROJECT.md is missing: copy templates/project.md and replace '
-                          'every FILL_IN placeholder (edition, allowed paths, verification commands)')
+                          'every FILL_IN placeholder (allowed paths, verification commands)')
         else:
             cfg = cfg_path.read_text(encoding='utf-8')
             missing = cfg.count('FILL_IN')
@@ -2043,69 +2031,10 @@ def validate_kit(root=ROOT, project_ready=False):
 INIT_PLAN_TARGET = 'docs/PLAN.md'
 INIT_PLAN_LEGACY = 'PLAN.md'
 INIT_PLAN_TEMPLATE = 'templates/plan.md'
-INIT_PLAN_PROJECT = 'docs/PROJECT.md'
-INIT_PLAN_EDITIONS = ('github',)
-INIT_PLAN_LEGACY_EDITIONS = ('local',)
-INIT_PLAN_EDITION_LINE = re.compile(
-    r'^\s*[-*]\s*`?edition`?\s*[:：]\s*(?P<value>.*)$', re.M)
-INIT_PLAN_LEGACY_EDITION_GUIDANCE = (
-    'edition `local` is not supported by this kit: the mainline and every '
-    'next-generation install package provide the `github` edition only, and the '
-    'SQLite task scheduler has been retired. Nothing was written. To keep an existing '
-    'local install running, stay on the verified Release v2.0.0 (tag v2.0.0) and do '
-    'not upgrade this kit. To move forward, run the one-time approved local -> github '
-    'migration in kit/orchestration.md section 6, then set "- `edition`: github" in '
-    'docs/PROJECT.md.'
-)
 
 
 class InitPlanError(RuntimeError):
     """`--init-plan` cannot proceed safely; nothing was written."""
-
-
-def init_plan_edition(root):
-    """Return the edition declared in <root>/docs/PROJECT.md or raise InitPlanError.
-
-    The key is the only authority for edition selection. A missing file, a missing
-    or duplicated key, an empty value, a retired value or an unsupported value
-    fails closed before anything is written. Nothing falls back to a default.
-    """
-    path = Path(root) / INIT_PLAN_PROJECT
-    try:
-        text = path.read_text(encoding='utf-8')
-    except FileNotFoundError:
-        raise InitPlanError(
-            f'{INIT_PLAN_PROJECT}: file not found; add the key `edition` with value '
-            'github') from None
-    except (OSError, UnicodeDecodeError) as exc:
-        raise InitPlanError(
-            f'{INIT_PLAN_PROJECT}: cannot read the file ({exc}); repair it so its '
-            '`edition` key is readable') from None
-    matches = list(INIT_PLAN_EDITION_LINE.finditer(text))
-    if not matches:
-        raise InitPlanError(
-            f'{INIT_PLAN_PROJECT}: missing required key `edition`; add one line '
-            '"- `edition`: github"')
-    if len(matches) > 1:
-        lines = ', '.join(str(text.count('\n', 0, m.start()) + 1) for m in matches)
-        raise InitPlanError(
-            f'{INIT_PLAN_PROJECT}: key `edition` is declared {len(matches)} times '
-            f'(lines {lines}); keep exactly one declaration')
-    raw = matches[0].group('value').strip()
-    value = raw.strip('`').strip()
-    if not value:
-        raise InitPlanError(
-            f'{INIT_PLAN_PROJECT}: key `edition` is empty; the only allowed value is '
-            'github')
-    if value in INIT_PLAN_LEGACY_EDITIONS:
-        raise InitPlanError(
-            f'{INIT_PLAN_PROJECT}: key `edition` is {value!r}; '
-            f'{INIT_PLAN_LEGACY_EDITION_GUIDANCE}')
-    if value not in INIT_PLAN_EDITIONS:
-        raise InitPlanError(
-            f'{INIT_PLAN_PROJECT}: key `edition` has unsupported value {raw!r}; the '
-            'only allowed value is github (write the value alone, with no extra text)')
-    return value
 
 
 def _init_plan_file_exists(root, relative):
@@ -2197,7 +2126,6 @@ def init_plan(root):
 def init_plan_command(root):
     """CLI wrapper: exit 0 for created/kept, 1 for every refusal or failure."""
     try:
-        init_plan_edition(root)
         return 0 if init_plan(root) in ('created', 'kept') else 1
     except Exception as exc:  # noqa: BLE001 - every failure must exit non-zero
         print(f'ERROR: {exc}', file=sys.stderr)
@@ -2211,9 +2139,9 @@ def main(argv=None):
     parser.add_argument('--task-packet', metavar='PATH',
                         help='validate one filled task packet instead of the whole kit')
     parser.add_argument('--init-plan', action='store_true',
-                        help='seed docs/PLAN.md from templates/plan.md for a github '
-                             'project (never overwrites an existing plan or a legacy '
-                             'root PLAN.md; requires `edition: github`)')
+                        help='seed docs/PLAN.md from templates/plan.md '
+                             '(never overwrites an existing plan or a legacy '
+                             'root PLAN.md)')
     parser.add_argument('--root', metavar='PATH',
                         help='project root for --init-plan (default: the kit root '
                              'this script lives in)')
@@ -2267,7 +2195,7 @@ def main(argv=None):
     layout = 'isolated (host: agentorch/ + root AGENTS.md)' if isolated else f'tree mode {mode}'
     print(f'Kit validation passed ({required_count} required files checked; '
           f'{layout}; '
-          f'editions/github carries 5 files (local edition retired); '
+          f'kit/ carries 6 workflow files; '
           f'{documents} repository-only document(s) checked; '
           f'{sample_count} task packet samples validated).')
     manual = plan_status_manual_lines(ROOT)

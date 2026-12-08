@@ -37,11 +37,9 @@ LOOP_SCHEMA_VERSION = 1
 CARRIER_KINDS = ('github',)
 RETIRED_CARRIER_KINDS = ('local',)
 RETIRED_EDITION_GUIDANCE = (
-    'the `local` edition is retired: the mainline and every next-generation install '
-    'package provide the `github` edition only and no longer schedule through the local '
-    'SQLite task database. Keep an existing local install on the verified Release '
-    'v2.0.0 (tag v2.0.0) and do not upgrade this kit, or run the one-time approved '
-    'local -> github migration in kit/orchestration.md section 6 first.')
+    'the `local` edition is retired: Format 2.0 is GitHub-only and no longer schedules '
+    'through the local SQLite task database. Keep an existing local install on the '
+    'verified Release v2.0.0 (tag v2.0.0) and do not upgrade this kit.')
 STATUS_NOT_TRIGGERED = 'NOT_TRIGGERED'
 STATUS_CLARIFICATION_REQUIRED = 'CLARIFICATION_REQUIRED'
 STATUS_BLOCKED = 'BLOCKED'
@@ -167,7 +165,7 @@ class GithubCarrier(_DryRunCarrier):
                 'issue_body': planning.render_github_issue_body(proposal)}
 
 
-def carrier_for(edition):
+def carrier_for(edition='github'):
     if edition in RETIRED_CARRIER_KINDS:
         raise LoopError(f'cannot route a proposal to the {edition!r} carrier: '
                         f'{RETIRED_EDITION_GUIDANCE}')
@@ -180,7 +178,7 @@ def carrier_for(edition):
 # State and scan
 # --------------------------------------------------------------------------- #
 
-def restore_state(state, *, edition):
+def restore_state(state, *, edition='github'):
     """Validate the injected snapshot. Returns ``(normalized, errors)``.
 
     The caller is responsible for the real commands; the loop only refuses to

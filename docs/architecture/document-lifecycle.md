@@ -1,6 +1,6 @@
 # 文档生命周期规则
 
-> **状态：`ACTIVE`。** 本文件是仓库文件生命周期状态、状态转换，以及新增 / 修改 / 弃用 / 迁移 / 归档 / 删除规则的唯一权威；文件职责、用途标签与分发范围的当前盘点在 [repository-map.md](repository-map.md)。生命周期不改变任务状态机、合并门、锁或证据矩阵——那些规则只在 [`docs/orchestration.md`](../orchestration.md) 与 [`AGENTS.md`](../../AGENTS.md) 定义。
+> **状态：`ACTIVE`。** 本文件是仓库文件生命周期状态、状态转换，以及新增 / 修改 / 弃用 / 迁移 / 归档 / 删除规则的唯一权威；文件职责、用途标签与分发范围的当前盘点在 [repository-map.md](repository-map.md)。生命周期不改变任务状态机、合并门、锁或证据矩阵——那些规则只在 [`kit/orchestration.md`](../../kit/orchestration.md) 与 [`AGENTS.md`](../../AGENTS.md) 定义。
 >
 > 本文件不重述设计 Issue #147 的字段定义；在需要文档影响记录时引用该设计的 §2.3，而不是另写一套字段。
 
@@ -57,7 +57,7 @@
 ## 5. 修改文件
 
 1. **先改权威位置，再改引用。** 规则变更只改唯一权威文件；其它文件只更新链接、示例或说明，不复制新规则。
-2. **检查影响面。** 至少检查：`AGENTS.md`、`docs/orchestration.md`、两个 `editions/`、相关 `templates/`、`docs/PROJECT.md`、`docs/PLAN.md`、`docs/implementation-plan.md`、`docs/README.md`、发行清单 / 构建 / 更新引擎。实际受影响项写入文档影响记录。
+2. **检查影响面。** 至少检查：`AGENTS.md`、`kit/` 全部 6 份规则文件、相关 `templates/`、`docs/PROJECT.md`、`docs/PLAN.md`、`docs/implementation-plan.md`、`docs/README.md`、发行清单 / 构建 / 更新引擎。实际受影响项写入文档影响记录。
 3. **保持分发边界。** 修改 `REQUIRED`、禁止路径、构建脚本或包内自检时，必须同时验证发行包文件集合与下游更新行为；不得只改文档。
 4. **更新地图。** 如果职责、权威归属、用途标签、生命周期或分发范围发生变化，同步更新 [repository-map.md](repository-map.md)。
 5. **不得夹带无关重排。** 文档修改与任务目标一致；不顺手移动、删除或格式化无关文件。
@@ -119,11 +119,15 @@
 
 | 旧路径 | 替代路径 | 允许出现的文件 | 生效版本 | 说明 |
 |---|---|---|---|---|
-| `kit/orchestration.md` | `docs/orchestration.md` | `docs/architecture/repository-map.md`、`docs/design/next-phase-governance-and-agent-performance.md`、`docs/implementation-plan.md`、`docs/metrics.md`、`docs/orchestration.md`、`docs/upgrade.md`、`release/README.md` | 1.5 | `DEFERRED`: #238 BRIDGE-1.7.1 |
+| `editions/github/active-task-registry.md` | `kit/active-task-registry.md` | `docs/design/resource-locks.md`、`docs/upgrade.md` | 2.0 | Format 2.0 (#322) 迁入 `kit/` |
+| `editions/github/execution.md` | `kit/execution.md` | `docs/design/task-driven-agent-topology.md`、`docs/upgrade.md` | 2.0 | Format 2.0 (#322) 迁入 `kit/` |
+| `editions/github/issue-template.md` | `kit/issue-template.md` | `docs/design/resource-locks.md`、`docs/upgrade.md` | 2.0 | Format 2.0 (#322) 迁入 `kit/` |
+| `editions/github/master.md` | `kit/master.md` | `docs/design/verification-planner-b-contract.md`、`docs/upgrade.md` | 2.0 | Format 2.0 (#322) 迁入 `kit/` |
+| `editions/github/pr-template.md` | `kit/pr-template.md` | `docs/upgrade.md` | 2.0 | Format 2.0 (#322) 迁入 `kit/` |
 
-- **`BRIDGE-1.7.1` 的含义**：#238 桥接发行仍分发 `kit/orchestration.md`，因为已发布的 v1.7.0 更新器不会写入 `docs/`，删除该文件会 `STOPPED_CONFLICT`。本行只暂停旧路径存在性、`REQUIRED` 成员与引用扫描三项检查；替代路径、允许文件与旧路径仍存在仍校验。延期只是本地冻结标记的精确匹配，不是安全证明；本发的随包校验不执行这些读取，单文件标记不能证明调用方是上游仓库。迁移留到下一发。
+- **Format 2.0（#322）收口说明**：原 `#238 BRIDGE-1.7.1` 延期项（拟将 `kit/orchestration.md` 迁至 `docs/orchestration.md`）已由项目所有者拍板取消；`kit/` 作为唯一随包 6 文件规则目录保留，`docs/orchestration.md` 指针已删除，`editions/github/*` 已全部迁入 `kit/`。
 - 只加文件不删文件、只改链接不改语义；非延期行里旧路径一旦重新出现在磁盘上，就是第二个权威，检查失败。
-- 发行标准与 `REQUIRED` 不得包含旧路径；`scripts/build_release.py` 的 `PACKAGE_DOC_PATHS` 只允许当前契约路径。
+- 发行标准与 `REQUIRED` 不得包含旧路径；`scripts/build_release.py` 的 `PACKAGE_DOC_PATHS` 保持为空（`docs/` 永不随包分发）。
 
 ## 8. 归档
 
@@ -160,7 +164,7 @@
 
 ## 11. 与任务载体、分发的关系
 
-- 生命周期是**文件治理**，不是任务状态机。任务状态、锁、合并门与 `VERIFIED` 语义只在 [`docs/orchestration.md`](../orchestration.md) 与 [`AGENTS.md`](../../AGENTS.md) 定义；本文件不新增、不改写任何状态或门禁。
+- 生命周期是**文件治理**，不是任务状态机。任务状态、锁、合并门与 `VERIFIED` 语义只在 [`kit/orchestration.md`](../../kit/orchestration.md) 与 [`AGENTS.md`](../../AGENTS.md) 定义；本文件不新增、不改写任何状态或门禁。
 - 文件的 `ACTIVE` / `IMPLEMENTED` / `ARCHIVED` 不等于任务已批准、已合并或已验证；证据仍必须绑定当前 head SHA。
 - 分发范围以 [`scripts/validate_kit.py`](../../scripts/validate_kit.py) 的 `REQUIRED` 为单一来源；`scripts/build_release.py` 解析它，`scripts/check_drift.py` 生成清单。生命周期变化若影响分发，必须同时更新这条链并通过发布自检。
 - 本文件与 [repository-map.md](repository-map.md) 均属于 `docs/`，`仅仓库`，不随发行包发布；它们不放宽任何现有禁改路径或任务权限。

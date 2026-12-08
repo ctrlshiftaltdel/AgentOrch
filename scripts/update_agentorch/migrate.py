@@ -1,114 +1,117 @@
-"""The one legacy path move, and how an update treats it.
+"""Format 2.0 (v3.x -> v4.0.0) path migration rules for the safe updater.
 
-Release 1.7.1 still ships the contract at ``kit/orchestration.md``. The move to
-``docs/orchestration.md`` is prepared here for the next release and does not
-trigger while the target package still contains the old path. The published
-v1.7.0 updater cannot write ``docs/`` and stops if ``kit/orchestration.md`` is
-removed, so this release must not perform the move. Two consequences are
-handled here, in one place, for the release that does move it:
+Format 2.0 eliminates ``editions/`` and consolidates all 6 shipped workflow
+files under ``kit/`` (joining the existing ``kit/orchestration.md``). ``docs/``
+remains strictly host/project-owned with zero exceptions: the updater never
+writes, overwrites or deletes any file under ``docs/``.
 
-1. **Ownership.** ``docs/`` is otherwise a project-owned prefix (the project
-   fills in ``docs/PROJECT.md`` / ``docs/PLAN.md`` and keeps its own documents
-   there). The contract is not project-owned: the kit ships it, and an update
-   must be able to install a new version of it.
-2. **Migration.** An old install still has ``kit/orchestration.md``. The kit
-   never deletes it and never writes the new path next to it, because that would
-   leave two editable authorities or silently drop a locally edited copy. The
-   update stops, reports exactly what it found, and asks for the migration to be
-   authorised (HD-09) or for the local conflict to be resolved (HD-10).
+When upgrading a Format 1.7 (v3.x) installation to Format 2.0 (v4.0.0):
 
-The mapping is a closed list, not a pattern: only this documented move is
-recognised. Any other removal/rename keeps the generic classification rules in
-``classify.py`` (``docs/self-improvement/update-safety.md`` §4).
+1. **Path moves (``editions/github/* -> kit/*``)**: because the migrated files
+   also updated relative links and prose, byte-identical rename detection alone
+   would treat them as unrelated removals + additions. The closed mapping below
+   identifies all five moves explicitly.
+2. **Never silently delete or overwrite**: while any legacy ``editions/github/*``
+   file still exists on disk, the updater stops with ``STOPPED_CONFLICT`` and
+   ``HD-09``, explicitly reporting each ``editions/github/* -> kit/*`` move and
+   the manual cleanup items (removing ``editions/``, removing any residual
+   ``docs/orchestration.md`` pointer, and removing the obsolete ``edition`` key
+   from ``docs/PROJECT.md``). Host custom files are never modified or deleted.
+3. **Clean path after human review**: once the owner reviews and removes the
+   legacy ``editions/github/*`` copies, rerunning the updater installs the new
+   ``kit/*`` files cleanly (while still refusing to overwrite any conflicting
+   local file already sitting at ``kit/*``).
 """
 from __future__ import annotations
 
-LEGACY_CONTRACT_PATH = 'kit/orchestration.md'
-CORE_CONTRACT_PATH = 'docs/orchestration.md'
-LEGACY_MOVES = {LEGACY_CONTRACT_PATH: CORE_CONTRACT_PATH}
+LEGACY_EDITION_MOVES = {
+    'editions/github/active-task-registry.md': 'kit/active-task-registry.md',
+    'editions/github/execution.md': 'kit/execution.md',
+    'editions/github/issue-template.md': 'kit/issue-template.md',
+    'editions/github/master.md': 'kit/master.md',
+    'editions/github/pr-template.md': 'kit/pr-template.md',
+}
+LEGACY_MOVES = dict(LEGACY_EDITION_MOVES)
+_LEGACY_SOURCES = {new: old for old, new in LEGACY_MOVES.items()}
 
-# Decisions an unmigrated / conflicting contract raises. The questions are
-# specific to this move; the ids come from the existing human-decision catalogue.
+LEGACY_CLEANUP_ITEMS = (
+    'remove editions/ after reviewing any local edits in editions/github/*',
+    'remove legacy docs/orchestration.md pointer if present (kit/orchestration.md is authoritative)',
+    'remove the obsolete `edition` key from docs/PROJECT.md manually (project-owned)',
+)
+
 CONTRACT_OPTIONS = {
     'HD-09': [
-        'keep kit/orchestration.md and migrate it manually (default)',
-        'delete kit/orchestration.md after reviewing its content, then rerun',
+        'keep legacy editions/github/* files and migrate manually (default)',
+        'review and remove editions/github/* (plus obsolete editions/, docs/orchestration.md, and docs/PROJECT.md edition key), then rerun',
     ],
     'HD-10': [
-        'keep the local docs/orchestration.md (default)',
-        'review the difference and accept the shipped contract',
+        'keep the local file (default)',
+        'review the difference and accept the shipped file',
     ],
 }
 
-# Decisions that mean "the install path is clear": APPLIED (APPLY mode),
-# DEFERRED (PLAN mode) and NOT_APPLICABLE (already current).
 CLEAR_DECISIONS = ('APPLIED', 'DEFERRED', 'NOT_APPLICABLE')
 
 
-def is_legacy_contract(path: str) -> bool:
-    return path == LEGACY_CONTRACT_PATH
-
-
-def is_core_contract(path: str) -> bool:
-    return path == CORE_CONTRACT_PATH
+def is_legacy_move(path: str) -> bool:
+    return path in LEGACY_MOVES
 
 
 def target_of(path: str) -> str | None:
-    """New path for a legacy path, or ``None`` for anything else."""
+    """New Format 2.0 path for a legacy Format 1.x path, or ``None``."""
     return LEGACY_MOVES.get(path)
 
 
+def source_of(path: str) -> str | None:
+    """Legacy Format 1.x path for a migrated Format 2.0 path, or ``None``."""
+    return _LEGACY_SOURCES.get(path)
+
+
 def legacy_note(old: str, new: str) -> str:
-    """Report note for the old side of the move (kept, never deleted)."""
-    return (f'the kit moved this contract to {new!r}; the old copy is kept and '
-            'nothing is written until the move is authorised (HD-09)')
+    """Report note for the old side of a Format 2.0 move (kept, never deleted)."""
+    return (f'Format 2.0 (v3.x -> v4.0.0) moved {old!r} -> {new!r}; '
+            'old copy kept locally (never silently deleted) and requires HD-09 cleanup')
 
 
 def new_side_note(old: str, new: str) -> str:
     """Report note for the new side while the old copy is still on disk."""
-    return (f'not created while {old!r} still exists: the project must keep exactly '
-            'one authoritative contract (HD-09)')
+    return (f'Format 2.0 migration target of {old!r} -> {new!r}; '
+            f'not created while {old!r} still exists on disk (resolve via HD-09)')
 
 
-def contract_conflict(*, current_paths, target_paths, entries) -> tuple[str, str] | None:
-    """Return ``(decision_id, question)`` when the contract cannot be installed.
-
-    ``current_paths`` / ``target_paths`` are the path keys of the current and the
-    target snapshot; ``entries`` are the classification entries produced for this
-    run. An empty result means the install path is clear: either the package does
-    not ship the contract, the legacy path is still part of the package (older
-    release), the old copy is gone and the new path is already current, or the new
-    path is safe to write as ``UPSTREAM_UNCHANGED``.
-    """
+def pending_moves(*, current_paths, target_paths) -> list[tuple[str, str]]:
+    """Return sorted ``(old, new)`` moves whose old path is still on disk."""
     current = set(current_paths)
     target = set(target_paths)
-    if CORE_CONTRACT_PATH not in target:
-        # Not a package that ships the contract: nothing to enforce here.
+    return [
+        (old, new)
+        for old, new in sorted(LEGACY_MOVES.items())
+        if old in current and old not in target and new in target
+    ]
+
+
+def migration_conflict(*, current_paths, target_paths, entries) -> tuple[str, str] | None:
+    """Return ``(decision_id, question)`` when a Format 1.x -> 2.0 move needs HD-09.
+
+    Nothing is written while any ``editions/github/*`` path still exists on disk
+    for a target package that ships ``kit/*`` instead. The question explicitly
+    names the ``editions/github/* -> kit/*`` migration and cleanup items while
+    staying within the 500-character schema ceiling.
+    """
+    moves = pending_moves(current_paths=current_paths, target_paths=target_paths)
+    if not moves:
         return None
-    if LEGACY_CONTRACT_PATH in target:
-        # This release still ships the old path; the generic classification
-        # already covers it and there is no move to police.
-        return None
-    if LEGACY_CONTRACT_PATH in current:
-        return (
-            'HD-09',
-            'The kit now ships the core contract at docs/orchestration.md, but '
-            'kit/orchestration.md is still in this project. Nothing was written: '
-            'keeping both would leave two editable authorities. Review the old '
-            'copy, then delete it (or authorise the migration) and rerun.',
-        )
-    entry = next((item for item in entries if item.get('path') == CORE_CONTRACT_PATH), None)
-    if entry is None:
-        return (
-            'HD-09',
-            'The package ships docs/orchestration.md but the update report has no '
-            'classification for that path. Refusing to apply an unexplained contract.',
-        )
-    if entry.get('decision') in CLEAR_DECISIONS:
-        return None
-    return (
-        'HD-10',
-        'docs/orchestration.md already exists locally with different bytes and is '
-        'not part of the installed baseline, so it is not overwritten. Review the '
-        'difference and decide which contract stays authoritative.',
+    sample = ', '.join(old.rsplit('/', 1)[-1] for old, _ in moves)
+    question = (
+        f'MAJOR upgrade (v3.x Format 1.7 -> v4.0.0 Format 2.0) moves '
+        f'editions/github/* -> kit/* ({sample}). Nothing was written and no '
+        f'host file was deleted. Cleanup after review: remove editions/, '
+        f'remove legacy docs/orchestration.md if present, and drop the '
+        f'obsolete edition key from docs/PROJECT.md, then rerun.'
     )
+    return ('HD-09', question[:500])
+
+
+# Historical alias kept for callers importing the previous symbol name.
+contract_conflict = migration_conflict

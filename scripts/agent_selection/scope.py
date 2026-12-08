@@ -260,7 +260,7 @@ def agentorch_root(start=None) -> Path:
 def looks_like_agentorch_root(path) -> bool:
     """True when *path* carries the two markers of an AgentOrch root."""
     path = Path(path)
-    return ((path / 'scripts' / 'orchestrator.py').is_file()
+    return ((path / 'kit' / 'orchestration.md').is_file()
             and ((path / 'VERSION.md').is_file() or (path / 'MANIFEST.json').is_file()))
 
 

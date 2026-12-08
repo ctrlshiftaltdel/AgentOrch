@@ -69,8 +69,12 @@ class ClassificationTests(unittest.TestCase):
                 self.assertTrue(classify.is_project_owned(path))
 
     def test_kit_owned_namespaces_are_not_blanket_project_owned(self):
-        for path in ('scripts/orchestrator.py', 'tests/test_orchestrator.py',
-                     'docs/orchestration.md', 'AGENTS.md'):
+        # Format 2.0 enforces strict isolation: docs/ (including any legacy
+        # docs/orchestration.md pointer) is 100% project-owned, while kit/
+        # workflow files, scripts/ and AGENTS.md stay updatable.
+        self.assertTrue(classify.is_project_owned('docs/orchestration.md'))
+        for path in ('kit/orchestration.md', 'kit/master.md',
+                     'scripts/validate_kit.py', 'AGENTS.md'):
             with self.subTest(path=path):
                 self.assertFalse(classify.is_project_owned(path))
 

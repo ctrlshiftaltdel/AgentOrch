@@ -13,7 +13,7 @@
 
 ## 范围与安全
 
-- 允许改动路径：`AGENTS.md`、`LICENSE.md`、`VERSION.md`、`docs/orchestration.md`、`editions/`、`templates/`、`docs/`、根 `README.md`、`scripts/validate_kit.py`、`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`scripts/build_release.py`、`scripts/check_drift.py`、`scripts/report_metrics.py`、`scripts/run_delivery_scenarios.py`、`tests/`、`.github/`、`release/README.md`（`release/*.zip` 除外）
+- 允许改动路径：`AGENTS.md`、`LICENSE.md`、`VERSION.md`、`kit/`、`templates/`、`docs/`、根 `README.md`、`scripts/validate_kit.py`、`scripts/batch_delivery.py`、`scripts/delivery_risk.py`、`scripts/build_release.py`、`scripts/check_drift.py`、`scripts/report_metrics.py`、`scripts/run_delivery_scenarios.py`、`tests/`、`.github/`、`release/README.md`（`release/*.zip` 除外）
 - 永远禁止改动路径 / 文件：`LICENSE.md`。`.orchestration/` 是历史只读归档目录，不是可提交源码：禁止手工编辑、替换或删除其中的归档文件；禁止把该目录提交或打进发行包（SQLite 任务调度器与 `scripts/orchestrator.py` 已于 #321 退场删除）。
 - 授权记录（2026-10-12）：授权人=项目所有者；授权范围=该轮质量修复；限缩说明=本次授权仅覆盖当轮，不改变后续任务的默认边界。
 - 秘密与隐私文件模式：`.env*`、`*token*`、`*secret*`、个人绝对路径
@@ -33,31 +33,25 @@
 - 手工 / UI 冒烟检查：按新提示词走一遍空目录启动冒烟
 - 合并后必做：快速测试 + 完整回归 + 静态检查（命令见上），这三项构成完整的合并后验证集合。原 `.orchestration/state.sqlite3` 归档备份步骤已随 `scripts/orchestrator.py` 退场删除（#321），合并后不再执行本地 `backup` 或访问 `.orchestration/`。
 - 合并后验证 profile（2026-10-31 项目所有者授权，Issue #188）：每个 HEAD 的必需检查仍必须真实通过；`L2` / `L3` 与合并后验证保留完整回归，`L0` / `L1` 的 pull request 运行按 CI 风险分层只跑增量检查（见 `docs/README.md` 7.1 与 `kit/orchestration.md` 4.2），不得被描述成“全套通过”。默认集合是快速测试 + 完整回归 + 静态检查（不再包含已退场的本地归档 `backup`）。唯一授权减项仅当 `verification_profile` 精确等于 `risk_pilot` 且调用者用 `python scripts/verification_profile.py --evidence <json>` 显式证明变更为 L0 时生效：此时合并后集合可以不含 `python -m unittest discover -s tests`，但仍必须含 `python scripts/validate_kit.py` 与 `python -m py_compile scripts/validate_kit.py`。
-- 上述减项的关闭条件：证明缺失或不可判定、`executable_doc` / `policy` / `contract` / `uncertainty_l3` 任一为真，或任一路径命中 `docs/orchestration.md`、`kit/`、`.github/workflows/`、`docs/PROJECT.md`、`docs/PLAN.md`、`AGENTS.md`、`editions/`、`scripts/`（含尝试在原路径恢复已退场的 `scripts/orchestrator.py`）、`release/`、`templates/`、`VERSION.md` 时，仍执行完整回归。L1 / L2 / L3、发布、安全、权限、身份、迁移、锁与状态机相关检查一律不减。
+- 上述减项的关闭条件：证明缺失或不可判定、`executable_doc` / `policy` / `contract` / `uncertainty_l3` 任一为真，或任一路径命中 `kit/`、`.github/workflows/`、`docs/PROJECT.md`、`docs/PLAN.md`、`AGENTS.md`、`scripts/`（含尝试在原路径恢复已退场的 `scripts/orchestrator.py`、`docs/orchestration.md` 或 `editions/`）、`release/`、`templates/`、`VERSION.md` 时，仍执行完整回归。L1 / L2 / L3、发布、安全、权限、身份、迁移、锁与状态机相关检查一律不减。
 - 回退：把 `verification_profile` 改回 `strict`（或删除该键）即恢复唯一的默认完整集合，不需要改代码。
 
 ## 运行配置
 
-本文件的 `edition` 键是底座选择的**唯一权威来源**，不存在“缺省底座”。
+本套件（Format 2.0）为纯 GitHub 架构，不再使用 `edition` 路由键；所有活动任务与审查证据统一由 GitHub Issue / PR / CI 承载。
 
-- `edition`：`github`
 - `verification_profile`：`risk_pilot`
 - 上面 `verification_profile` 的回退：改回 `strict` 或删除该键（2026-10-31 起，Issue #188）。
 - （可选）`architecture_contract_path`：架构契约文件路径，默认 `docs/architecture/contract.json`。**不配置等价于 `OFF`（只读诊断，不阻断）**；配置了但文件缺失属于配置错误，检查器失败关闭。检查器与能力边界见 `docs/self-improvement/architecture-checker.md`。
-- 本地 CLI 边界：旧 `scripts/orchestrator.py`（SQLite 任务调度器与归档维护 CLI）已于 #321 彻底删除，仓库不再提供本地任务调度或归档写入命令。设计目标模板初始化改由 `python scripts/validate_kit.py --init-plan` 承担（仅从 `templates/plan.md` 复制生成 `docs/PLAN.md`，不覆盖已有文件、拒绝遗留根 `PLAN.md`，也不创建 `.orchestration/` 状态）。`edition` 缺失、为空、非法或为已退场的 `local` 时一律失败关闭并报出实际值与修复位置（本文件 + 键名），不写入任何状态；任务登记与调度全部由 GitHub Issue / PR 承载。完整说明见 `docs/README.md` 第 3、6 节。
+- 本地 CLI 边界：旧 `scripts/orchestrator.py` 已于 #321 彻底删除，仓库不再提供本地任务调度或归档写入命令。设计目标模板初始化由 `python scripts/validate_kit.py --init-plan` 承担（仅从 `templates/plan.md` 复制生成 `docs/PLAN.md`，不覆盖已有文件、拒绝遗留根 `PLAN.md`，也不创建 `.orchestration/` 状态）。完整说明见 `docs/README.md` 第 3、6 节。
 - 并发策略：**按机器余量动态决定，不设固定上限**。派发前观察 CPU / 内存 / 磁盘 / 测试资源争用，有余量即可并行；同一 worktree 同一时刻只允许一个测试进程。把「本机实测可承载并发」作为参考记录，而不是规则常量。
 - 本地私有目录：`.local/`（`.env`、机器信息、发布扫描规则），永不入库、永不打包。
 
-## 底座切换记录
+## 架构演进记录
 
-- 2026-12-08：删除 `scripts/orchestrator.py`、`tests/test_orchestrator.py` 与合并后 `backup` 硬依赖（Issue #321，`v4.0.0` Phase 2）；`init-plan` 能力并入 `scripts/validate_kit.py --init-plan`，`.orchestration/` 保持历史只读归档、不再由套件脚本访问或备份。
-- 2026-11-29：`local` 底座从主线与下一代安装包退场（项目所有者 2026-11-23 决定，Issue #280）。主线 CLI、批次入口与发行入口不再提供 SQLite 任务调度；受支持的底座只有 `github`。既有 local 安装固定在 Release `v2.0.0`，迁移/回退见 `kit/orchestration.md` 第 6 节。
-- 2026-10-22：`local` → `github`（一次性、单向；切换后只写 Issue / PR，不双写）。
-  - 切换点：`main` @ `60252f2805cfd9a7f04e99732711467a79c2ac3f`。
-  - 决定与执行：项目所有者在 Issue #4 决定；Master 执行切换，具体改动由 Issue #4 的任务分支 `task/4-edition-authority` 的 PR 落地。
-  - 本地任务库归档：`.orchestration/state.sqlite3` 转为**只读归档**，不再作为活动任务状态写入，且不得手工修改（T-701…T-707 共 7 个任务全部 `VERIFIED`，无活动锁）；切换点之后新建或推进的任务状态只记在 Issue / PR 上。
-  - 归档备份：`.orchestration/backups/state-20261022-173524.sqlite3`（切换当日留存的历史副本；原 `backup` 命令已随 #321 删除 `scripts/orchestrator.py` 而退场）。
-  - 回退：本套件不提供自动回退；如需回退由项目所有者单独立项。
+- 2026-12-08（Issue #322，`v4.0.0` / `Format 2.0`）：消除 `editions/` 目录与 `docs/PROJECT.md` 的 `edition` 路由键，将全部 6 份随包规则文件收口到 `kit/`，删除非随包路径指针 `docs/orchestration.md`，完成纯 GitHub 化整合。
+- 2026-12-08（Issue #321，`v4.0.0` Phase 2）：删除 `scripts/orchestrator.py`、`tests/test_orchestrator.py` 与合并后 `backup` 硬依赖；`init-plan` 能力并入 `scripts/validate_kit.py --init-plan`，`.orchestration/` 保持历史只读归档、不再由套件脚本访问或备份。
+- 2026-10-22（Issue #4）：完成从历史本地 SQLite 到 GitHub Issue / PR 的单向切换（`main` @ `60252f2805cfd9a7f04e99732711467a79c2ac3f`）；`.orchestration/state.sqlite3` 与 `.orchestration/backups/state-20261022-173524.sqlite3` 保留为只读历史归档，不再写入。
 
 ## 本地工作流
 

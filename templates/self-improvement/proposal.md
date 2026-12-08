@@ -11,7 +11,7 @@
 
 - **Proposal ID:**
 - **Lesson ID / fingerprint:**
-- **Trigger and edition:** `进行自我完善` / `local` | `github`
+- **Trigger:** `进行自我完善`
 - **Current head SHA:**
 - **Source evidence (links) and evidence level (E0–E4):**
 

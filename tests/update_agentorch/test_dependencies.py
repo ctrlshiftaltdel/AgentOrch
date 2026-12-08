@@ -73,17 +73,13 @@ class DependencyTests(unittest.TestCase):
             self.assertFalse(imports_scheduler(path), path.name)
 
     def test_engine_modules_do_not_reference_the_task_state_machine(self):
-        # #153: the host managed block must document the supported isolated
-        # command, so that one exact line is the only allowed mention. A second
-        # path spelling, a direct call or any other coupling still fails.
-        allowed = 'agentorch/scripts/orchestrator.py --layout isolated'
-        for path in ENGINE_MODULES:
+        # Format 2.0 (#321/#322) removed scripts/orchestrator.py and all
+        # references to it from workspace.py and entry.py.
+        for path in ENGINE_MODULES + [ENTRY]:
             text = path.read_text(encoding='utf-8')
             for number, line in enumerate(text.splitlines(), 1):
-                if 'orchestrator.py' not in line:
-                    continue
-                self.assertIn(allowed, line,
-                              f'{path.name}:{number}: unexpected scheduler reference')
+                self.assertNotIn('orchestrator.py', line,
+                                 f'{path.name}:{number}: unexpected scheduler reference')
 
     def test_entry_does_not_import_the_task_state_machine(self):
         # The entry never imports or drives the scheduler. The retired local

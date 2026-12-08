@@ -21,13 +21,13 @@ CONFIG = b'# project config\n\n- `edition`: github\n'
 
 UPSTREAM_15 = {
     'AGENTS.md': b'# AGENTS v1.5\n',
-    'docs/orchestration.md': b'# orchestration v1.5\n',
+    'kit/orchestration.md': b'# orchestration v1.5\n',
     'templates/task-packet.md': b'# packet v1.5\n',
     'editions/github/master.md': b'# master v1.5\n',
 }
 UPSTREAM_16 = {
     'AGENTS.md': b'# AGENTS v1.6\n',
-    'docs/orchestration.md': b'# orchestration v1.6\n',
+    'kit/orchestration.md': b'# orchestration v1.6\n',
     'templates/task-packet.md': b'# packet v1.6\n',
     'editions/github/master.md': b'# master v1.6\n',
     'templates/new-in-16.md': b'# new in 1.6\n',
@@ -224,6 +224,43 @@ class FormatBridgeTests(unittest.TestCase):
             before = project.snapshot()
             payload = run_entry(project, source, supported_formats=())
 
+            self.assertEqual(payload['engine_report']['result'], 'STOPPED_UNSAFE_PACKAGE')
+            checks = {check['check']: check['result']
+                      for check in payload['engine_report']['target']['verification']['checks']}
+            self.assertEqual(checks['VERSION_MATCH'], 'FAIL')
+            self.assertEqual(project.snapshot(), before)
+
+    def test_entry_recognizes_v3_to_v4_major_migration_and_blocks_unknown_format(self):
+        v3_files = {
+            'AGENTS.md': b'# AGENTS v3.1.0\n',
+            'kit/orchestration.md': b'# orchestration v3.1.0\n',
+            'editions/github/master.md': b'# master v3.1.0\n',
+            'templates/task-packet.md': b'# packet v3.1.0\n',
+        }
+        v4_files = {
+            'AGENTS.md': b'# AGENTS v4.0.0\n',
+            'kit/orchestration.md': b'# orchestration v4.0.0\n',
+            'kit/master.md': b'# master v4.0.0\n',
+            'templates/task-packet.md': b'# packet v4.0.0\n',
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            project, source, _, _ = prepare(
+                tmp, baseline_format='1.7', old=v3_files, target=v4_files,
+                target_format='2.0', tag='v4.0.0')
+            before = project.snapshot()
+            payload = run_entry(project, source)
+            self.assertEqual(payload['engine_report']['result'], 'STOPPED_CONFLICT')
+            self.assertEqual(project.snapshot(), before)
+            self.assertIn('HD-09', payload['gates']['human_decisions'])
+            question = payload['engine_report']['human_decisions'][0]['question']
+            self.assertIn('editions/github/* -> kit/*', question)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            project, source, _, _ = prepare(
+                tmp, baseline_format='1.7', old=v3_files, target=v4_files,
+                target_format='2.1', tag='v4.1.0')
+            before = project.snapshot()
+            payload = run_entry(project, source)
             self.assertEqual(payload['engine_report']['result'], 'STOPPED_UNSAFE_PACKAGE')
             checks = {check['check']: check['result']
                       for check in payload['engine_report']['target']['verification']['checks']}

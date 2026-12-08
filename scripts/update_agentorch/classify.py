@@ -59,11 +59,8 @@ PROJECT_OWNED_PREFIXES = (
 
 
 def is_project_owned(path: str) -> bool:
-    # The core contract lives under docs/ but is shipped by the kit, not filled in
-    # by the project: it must stay updatable. This is the single exception to the
-    # docs/ prefix below (see migrate.py).
-    if migrate.is_core_contract(path):
-        return False
+    # Format 2.0 enforces strict isolation: docs/ is 100% project-owned with no
+    # exceptions; all 6 shipped workflow rules live under kit/.
     if path in PROJECT_OWNED_FILES:
         return True
     return any(path.startswith(prefix) for prefix in PROJECT_OWNED_PREFIXES)
@@ -136,15 +133,17 @@ def classify_files(baseline: dict[str, str], current: dict[str, str], target: di
         if is_project_owned(path):
             klass, decision = 'PROJECT_OWNED', 'KEPT_LOCAL'
             notes = 'project-owned path: never overwritten by a kit update (report only)'
-        elif _legacy_move_applies(path, b, t, target):
+        elif _legacy_move_applies(path, b, c, t, target):
             klass, decision = 'UPSTREAM_RENAME', 'KEPT_LOCAL'
             notes = migrate.legacy_note(path, migrate.target_of(path) or '')
-        elif migrate.is_core_contract(path) and c is None and b is None \
-                and migrate.LEGACY_CONTRACT_PATH in current:
-            # The old copy is still on disk: adding the new one would create the
-            # two authorities this migration exists to prevent.
+        elif _legacy_move_cleaned(path, b, c, t, target):
+            klass, decision = 'ALREADY_CURRENT', 'NOT_APPLICABLE'
+            notes = (f'absent locally and migrated to {migrate.target_of(path)!r} '
+                     '(Format 2.0); nothing to do')
+        elif _legacy_target_blocked(path, b, c, current, target):
+            old_path = migrate.source_of(path) or ''
             klass, decision = 'UPSTREAM_RENAME', 'KEPT_LOCAL'
-            notes = migrate.new_side_note(migrate.LEGACY_CONTRACT_PATH, path)
+            notes = migrate.new_side_note(old_path, path)
         elif path in rename_map:
             klass, decision = 'UPSTREAM_RENAME', 'KEPT_LOCAL'
             notes = (f'upstream renamed this path to {rename_map[path]!r} with identical bytes; '
@@ -165,23 +164,40 @@ def classify_files(baseline: dict[str, str], current: dict[str, str], target: di
             result.conflicts.append(path)
         elif klass == 'UPSTREAM_REMOVAL':
             result.removals.append(path)
-        elif klass == 'UPSTREAM_RENAME' and (path in rename_map or migrate.is_legacy_contract(path)):
+        elif klass == 'UPSTREAM_RENAME' and (path in rename_map or migrate.is_legacy_move(path)):
             result.renames.append(path)
 
     return result
 
 
-def _legacy_move_applies(path: str, baseline_sha: str | None, target_sha: str | None,
-                         target: dict[str, str]) -> bool:
-    """True for the documented legacy path when the target no longer ships it.
+def _legacy_move_applies(path: str, baseline_sha: str | None, current_sha: str | None,
+                         target_sha: str | None, target: dict[str, str]) -> bool:
+    """True for a Format 1.x -> 2.0 moved path that still exists on disk.
 
-    Unlike ``_rename_pairs`` this does not require identical bytes: the contract
-    was edited while it moved, so "same responsibility, new path" is the signal.
+    Unlike ``_rename_pairs`` this does not require identical bytes: the migrated
+    files updated relative links and prose while moving from ``editions/github/*``
+    to ``kit/*``, so the explicit closed mapping in ``migrate.py`` is the signal.
     """
     new = migrate.target_of(path)
-    if new is None or baseline_sha is None or target_sha is not None:
+    if new is None or current_sha is None or target_sha is not None:
         return False
-    return new in target
+    return (baseline_sha is not None or current_sha is not None) and new in target
+
+
+def _legacy_move_cleaned(path: str, baseline_sha: str | None, current_sha: str | None,
+                         target_sha: str | None, target: dict[str, str]) -> bool:
+    """True when the legacy side was already removed locally before rerunning."""
+    new = migrate.target_of(path)
+    return (new is not None and baseline_sha is not None
+            and current_sha is None and target_sha is None and new in target)
+
+
+def _legacy_target_blocked(path: str, baseline_sha: str | None, current_sha: str | None,
+                           current: dict[str, str], target: dict[str, str]) -> bool:
+    """True when the new ``kit/*`` target cannot be written while its old copy remains."""
+    old = migrate.source_of(path)
+    return (old is not None and baseline_sha is None and current_sha is None
+            and old in current and old not in target and path in target)
 
 
 def _baseline_case(b: str, c: str | None, t: str | None,

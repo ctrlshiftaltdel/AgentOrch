@@ -265,16 +265,14 @@ def _git(repo, *args):
     return proc.stdout.strip()
 
 
-def _init_github_repo(sandbox, name='repo', edition='github', initial_files=None):
+def _init_github_repo(sandbox, name='repo', initial_files=None):
     """Create a deterministic, offline Git repo with docs/PROJECT.md in sandbox."""
     repo = sandbox / name
     repo.mkdir(parents=True, exist_ok=True)
     _git(repo, 'init', '-q', '-b', 'main')
     _git(repo, 'config', 'user.email', 'synthetic@example.invalid')
     _git(repo, 'config', 'user.name', 'Synthetic Fixture')
-    if edition is not None:
-        _write_text(repo, 'docs/PROJECT.md',
-                    f'# Synthetic project\n\n- `edition`：`{edition}`\n')
+    _write_text(repo, 'docs/PROJECT.md', '# Synthetic project\n\n- 允许改动路径：`src/`、`docs/`\n')
     _write_text(repo, 'README.md', '# Synthetic repo\n')
     for rel, text in (initial_files or {}).items():
         _write_text(repo, rel, text)

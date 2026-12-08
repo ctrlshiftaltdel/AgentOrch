@@ -1,6 +1,6 @@
 # 自我完善入口与人工决策点（v1）
 
-> 本文件定义**触发、授权、停止条件与人工决策目录**。任务状态机、路径 / 资源锁、证据矩阵与合并门只在 [`docs/orchestration.md`](../orchestration.md) 定义；本文件只引用章节，不复制规则。
+> 本文件定义**触发、授权、停止条件与人工决策目录**。任务状态机、路径 / 资源锁、证据矩阵与合并门只在 [`docs/orchestration.md`](../../kit/orchestration.md) 定义；本文件只引用章节，不复制规则。
 > 更新入口的流程细节见 [update-safety.md](update-safety.md)；Lesson 状态见 [lesson-lifecycle.md](lesson-lifecycle.md)。
 
 ## 1. 触发语与非触发

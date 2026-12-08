@@ -15,13 +15,13 @@
 
 ## 2. 包内容规范
 
-- 只含通用可复用产出；不得包含本仓库特有的演进决策、任务记录或个人环境信息。**1.7.1 桥接发行、2.0.0 与候选 3.0.0 都不打包任何 `docs/` 文件**：核心契约 `kit/orchestration.md` 随包分发，`build_release.py` 的 `PACKAGE_DOC_PATHS` 是空集合，其余 `docs/` 路径一律拒绝。暂不改到 `docs/orchestration.md` 是兼容约束，不是遗漏：已发布的 v1.7.0 更新器把 `docs/` 当项目自有路径，拒绝写入，且目标包缺少 `kit/orchestration.md` 会被判为 `UPSTREAM_REMOVAL` 并停止（见 §5.1.5）。
+- **包内容规范（Format 2.0）**：只含通用可复用产出；不得包含本仓库特有的演进决策、任务记录或个人环境信息。全部 6 份随包工作流规则位于 `kit/`（`kit/orchestration.md`、`kit/master.md`、`kit/execution.md`、`kit/issue-template.md`、`kit/pr-template.md`、`kit/active-task-registry.md`），发行包**不包含任何 `docs/` 文件**，`build_release.py` 的 `PACKAGE_DOC_PATHS` 为空集合，`editions/` 目录已消除。
 - 包内文件集合 == `scripts/validate_kit.py` 中的 `REQUIRED` 列表 **+ 构建时生成的 `MANIFEST.json`**（数量与名称都一致，即 `len(REQUIRED) + 1` 个文件）。`REQUIRED` 是分发内容的唯一来源，构建脚本直接解析它，不再维护第二份清单；`MANIFEST.json` 是唯一不来自 `REQUIRED` 的成员。
 - **规则一致性由检查保证**：`REQUIRED` 中的 `docs/` 路径必须全部在白名单 `PACKAGE_DOC_PATHS` 内，白名单只能列 `docs/` 文件，`scripts/build_release.py` 与 `.orchestration` / `release` / `.worktrees` / `.workbuddy` 必须列为禁止项；`scripts/validate_kit.py` 的文档一致性门禁逐条核对，本文件也必须记录这三条规则（`REQUIRED`、`PACKAGE_DOC_PATHS`、`MANIFEST.json`），口径见 `docs/testing/document-consistency-gates.md` §6（仓库文档，不随包发布）。上游设计、架构与归档文档因此不会被自动塞进发行包。
 - **`MANIFEST.json`（机器可读清单）**：由 `scripts/check_drift.py` 生成，构建脚本导入该模块而不另写一份规则，因此分类只有一处实现。字段固定为：
-  - 顶层 `schema_version`（清单格式版本）、`suite`（套件名，取自 `VERSION.md`）、`format_version`（套件格式版本，当前 `1.7`）、`files[]`；
+  - 顶层 `schema_version`（清单格式版本）、`suite`（套件名，取自 `VERSION.md`）、`format_version`（套件格式版本，当前 `2.0`）、`files[]`；
   - 条目 `path`、`category`、`sha256`、`size`（`sha256` 与 `size` 按包内实际字节计算，文本已按 LF 归一）；
-  - `category` 只允许四种上游分类：`editions/` 前缀 → `edition`，`templates/` 前缀 → `template`，`docs/PROJECT.md` / `PLAN.md`（旧根位置）/ `docs/PLAN.md`（1.4 起）/ `DESIGN.md` → `project-profile`，其余 → `core`；
+  - `category` 在 Format 2.0 只允许三种上游分类：`templates/` 前缀 → `template`，`docs/PROJECT.md` / `PLAN.md`（旧根位置）/ `docs/PLAN.md`（1.4 起）/ `DESIGN.md` → `project-profile`，其余（含 `kit/`）→ `core`（读取历史 `1.x` 基线清单时仍兼容 `editions/` → `edition`）；
   - 清单**不列出自身**（无法嵌入自己的哈希）、**不含时间戳**、条目按路径排序，因此同一仓库状态两次构建得到逐字节相同的清单。
 - **`check_drift.py` 的只读边界**：该脚本随包发布，供下游项目做漂移诊断。它只读取（`read_bytes` / `read_text`）、列目录，**从不创建、重命名、删除或写入项目根下的任何文件**；诊断只报告差异与建议，是否对齐由项目所有者决定。
 - 发布时 `docs/PROJECT.md` 自动替换为待填模板 `templates/project.md`，即分发包总是随附 FILL_IN 模板，首次使用时填写。
@@ -46,7 +46,7 @@
 - b. 解压到临时目录后，`scripts/validate_kit.py` 退出码为 0。
 - c. 解压目录内 `scripts/validate_kit.py --project-ready` **预期失败**（退出码 1 且输出含 `FILL_IN`）。这是正确行为而非缺陷：发布的是待填模板；若它"通过"了反而要报错。
 - d. 解压目录内用构建脚本所在的解释器（`sys.executable`，不是裸 `python`）执行 `python -m unittest discover -s tests`，退出码为 0。
-- e. 解压目录内 `scripts/orchestrator.py init` 与 `scripts/orchestrator.py task list` 冒烟退出码为 0（`init` 会在临时目录创建 `.orchestration/`，属预期）。
+- e. 解压目录内 `scripts/validate_kit.py --init-plan --root <throwaway>` 冒烟退出码为 0：从随包 `templates/plan.md` 逐字节生成 `docs/PLAN.md`，重跑保持既有文件不变，遇到遗留根 `PLAN.md` 拒绝，且不创建 `.orchestration/` 状态。
 - f. 非必要信息扫描零命中：对包内每个文本文件扫描个人路径与用户名、本仓库任务 ID、本仓库专有文档名与凭据痕迹；并断言包内不存在 `.orchestration/`、`release/`、`scripts/build_release.py`、`docs/` 等结构残留。命中即失败并打印文件与行号。凭据痕迹分两类：`ghp_`、`github_pat_`、`-----BEGIN`、`AKIA` 等精确子串；以及用精确形状正则匹配的 OpenAI 风格密钥——词边界 + `sk-` + 至少 16 位密钥字符（**不使用裸 `sk-` 子串**，否则会误命中 `task-id`、`risk-based`、`subtask-level` 等普通词，误拦正常发布）。此外，断言包内文本文件不含 CRLF（换行统一为 LF），保证构建对检出行尾不敏感；命中即失败并打印文件。
   - 扫描模式分层：**通用模式内置在脚本**（个人主目录、凭据形状等，任何克隆都适用）；**机器 / 本仓库相关模式放在 `.local/release-scan.json`**（`{"forbidden_patterns": [...]}`，逐条按精确子串匹配）。该文件缺失时跳过本地规则并打印 `extra scan patterns: none`；该文件永不入库、永不打包。
 - i. 解压目录内 `python -m scripts.update_agentorch.entry --help` 退出码为 0：证明自然语言入口及其依赖（`scripts/self_improvement/planning.py`、更新引擎）在无 `docs/` 的包内可导入。
@@ -286,7 +286,11 @@
 
 - **1.7.1 是 Format 1.7 内的桥接 / 补丁发行，不属于 Format 变更**：`Format version` 保持 `1.7`，只升 `Release version`；包内文件集合从 118 个（117 `REQUIRED` + `MANIFEST.json`）变为 131 个（130 + 1），新增文件与桥接修复见 5.1.5。包格式、`MANIFEST.json` schema 与 `format_version` 不变。
 
-- **1.7（当前）** 相对 1.6：
+- **2.0（当前，Release 4.0.0 MAJOR）** 相对 1.7：
+  - **目录整合与纯 GitHub 化**：将原 `editions/github/` 下 5 份工作流文件并入 `kit/`，使 `kit/` 成为唯一随包分发的 6 文件规则目录（`kit/orchestration.md`、`kit/master.md`、`kit/execution.md`、`kit/issue-template.md`、`kit/pr-template.md`、`kit/active-task-registry.md`）；彻底删除 `editions/` 目录与非随包路径指针 `docs/orchestration.md`；移除 `docs/PROJECT.md` 与 `templates/project.md` 中的 `edition` 路由键。
+  - **清单分类收口**：Format 2.0 清单不再产生 `edition` 分类，全部 `kit/*` 文件归属 `core`；升级器声明 `DECLARED_SUPPORTED_FORMATS = ('1.7', '2.0')`，并显式识别 `editions/github/* -> kit/*` 路径迁移与清理项（`STOPPED_CONFLICT` / `HD-09`，零静默删除，不改写宿主自定义文件）。
+  - 迁移步骤见仓库 `docs/upgrade.md` 第 19 节。
+- **1.7（历史）** 相对 1.6：
   - **包内新增 Phase D 角色选择资产族**：`scripts/agent_selection/`（每终端 scope、Markdown 私有记录、runtime adapter、发现与角色匹配、可选模型数据源与快照、本机反馈）及随包测试 `tests/agent_selection/`（含 E1–E13 端到端）进入 `REQUIRED`。包内文件从 v1.6.3 资产的 93 个（92 `REQUIRED` + `MANIFEST.json`）增至 118 个（117 + 1）。
   - **无文件移动 / 改名 / 删除，无破坏性布局变化**：新增的只是文件与子目录，既有路径、`MANIFEST.json` schema 1 与 `REQUIRED` 中已有条目全部保留；升级按普通“新增上游文件”处理，不需要手工搬迁。
   - **Format 升到 1.7 的原因**：让 `v1.7.0` release tag 与 `MANIFEST.json` 的 `format_version` 一致，满足更新引擎 `VERSION_MATCH`；`VERSION.md` 的 `Release version` 仍独立记录（本次为 `1.7.0`）。
@@ -333,7 +337,7 @@
 - **只读发行评估**：Master 在会话恢复、重要 PR 合并后、阶段完成时执行只读评估，列出最新已发布 tag 之后的已合并已验证项、每项兼容性分类、建议 bump、被阻塞或回滚的项。只读表示**不修改 `VERSION.md`、不打 tag、不建 Release、不上传资产**。
 - **离线或无权限**：只能产出报告（建议版本、分类依据、缺口、待授权项），如实标 `NOT_RUN` / `BLOCKED`，不得声明已发布，也不得用本地构建冒充 Release。
 - **常设自动发版授权范围：空**。当前没有任何 PATCH / MINOR 处于“无需逐次确认即可发版”的常设授权内。没有 Owner 另一次明确授权（写明批次、版本级别与范围）时，**不得打 tag 或创建 Release**；“无需逐次提醒”的意图不折算为授权。MAJOR、破坏性迁移、无法回退或安全授权变化即使获得常规授权，仍须单独提交 Owner 决策。执行代理永远不得自行发版。
-- **Release / Format 解耦与旧客户端桥接（#193）**：旧的 `tag_matches_format()` 原样保留，已发布的旧客户端继续在安装前用它失败关闭。新增 `versions.format_compatibility()` 供新更新器使用：除了原有的“tag major.minor == Format”规则，它还接受调用者显式给出且包含目标 `format_version` 的受支持列表；当前声明为 `DECLARED_SUPPORTED_FORMATS = ('1.7',)`。缺少 / 空矩阵、未知 / 非法 Format、非法 tag、清单与包成员不符、降级 / 重装仍失败关闭，没有“忽略 `VERSION_MATCH`”的开关。
+- **Release / Format 解耦与旧客户端桥接（#193 / #322）**：旧的 `tag_matches_format()` 原样保留，已发布的旧客户端继续在安装前用它失败关闭。`versions.format_compatibility()` 供更新器使用：除了原有的“tag major.minor == Format”规则，它还接受调用者显式给出且包含目标 `format_version` 的受支持列表；当前声明为 `DECLARED_SUPPORTED_FORMATS = ('1.7', '2.0')`。缺少 / 空矩阵、未知 / 非法 Format、非法 tag、清单与包成员不符、降级 / 重装仍失败关闭，没有“忽略 `VERSION_MATCH`”的开关。
 - **桥接未发布前，旧客户端仍拒绝不升 Format 的 MINOR**：`v1.8.0` + Format `1.7` 不会被已发布的 v1.7.0 客户端接受。桥接发行必须自身仍满足旧规则（例如 tag `v1.7.x` + Format `1.7`），旧客户端才能安装它，之后才是带有桥接的新更新器处理不升 Format 的 MINOR。**本任务只实现并测试桥接，不发布桥接包**；桥接发行端到端升级为 `NOT_RUN`，详见仓库文档 `docs/upgrade.md` §14.7。
 
 ## 6. 声明

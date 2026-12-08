@@ -1,7 +1,7 @@
 # Self-Improvement Task Packet
 
-> A task created by the self-improvement loop uses the same packet as any other task.
-> `local` writes it to the task database, `github` writes it to an Issue — never both.
+> A task created by the self-improvement loop uses the same packet as any other task,
+> written to a GitHub Issue.
 > The evidence item fields, `status` values and the G1–G6 rules are defined only in
 > `kit/orchestration.md` 4.1; this template carries the fields and does not restate them.
 > Small tasks write `N/A: <reason>` in a scenario field; a bare `N/A` is a missing field.
@@ -9,7 +9,7 @@
 - **Task ID / Issue:**
 - **Title:**
 - **Source lesson:** `lesson_id` / fingerprint / evidence level
-- **Trigger and edition:** `进行自我完善` / `local` | `github`
+- **Trigger:** `进行自我完善`
 - **Goal / user-visible result:** (one independently acceptable outcome)
 - **Context:** (what was observed, and what is explicitly out of scope)
 - **Allowed paths:**
@@ -53,5 +53,5 @@
   machine, migration, external dependency, privacy, breaking compatibility and
   irreversible actions need an owner decision (`NEEDS_HUMAN_DECISION`) before a task
   packet exists.
-- **One carrier per edition.** `local` uses `scripts/orchestrator.py`; `github` uses the
-  Issue and a Draft PR. A missing carrier capability is reported, never simulated.
+- **Single GitHub carrier.** Tasks use GitHub Issues and Draft PRs. A missing carrier
+  capability is reported, never simulated.

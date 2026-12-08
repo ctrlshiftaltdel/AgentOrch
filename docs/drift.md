@@ -8,7 +8,7 @@
 项目把套件复制走之后，没有任何办法回答三个问题：
 
 1. 我现在用的是哪一个套件版本？
-2. 核心契约（`AGENTS.md`、`docs/orchestration.md`、底座手册、编排脚本）有没有被人改过？
+2. 核心契约（`AGENTS.md`、`kit/` 全部 6 份工作流文件、随包脚本）有没有被人改过？
 3. 项目自己加的文件，哪些是本地扩展、哪些是套件路径上的野文件？
 
 自动同步会覆盖项目特有政策，因此本任务只做**对照**：发行包带一份确定性清单，下游用只读命令比对，报告差异与建议，
@@ -48,12 +48,11 @@
 
 | 类别 | 判定 | 用途 |
 | --- | --- | --- |
-| `core` | 根目录契约与入口（未命中其他规则的随包文件） | 被改动或缺失即 drift |
-| `edition` | 以 `editions/` 开头 | 被改动或缺失即 drift |
+| `core` | 根目录契约与 `kit/` 等未命中其他规则的随包文件 | 被改动或缺失即 drift |
 | `template` | 以 `templates/` 开头 | 被改动或缺失即 drift |
-| `project-profile` | `docs/PROJECT.md`、`PLAN.md`、`DESIGN.md` | 安装后本应被填写，单独列出，不算 drift |
+| `project-profile` | `docs/PROJECT.md`、`PLAN.md`、`docs/PLAN.md`、`DESIGN.md` | 安装后本应被填写，单独列出，不算 drift |
 | `project-extension` | 清单之外、且不在上游目录内 | 项目自己的文件，单独列出，永不被覆盖 |
-| `unknown` | 清单之外、却落在 `editions/`、`templates/`、`scripts/`、`prompts/`、`tests/` 内 | 套件路径上的野文件，单独列出并计为 drift |
+| `unknown` | 清单之外、却落在 `kit/`、`templates/`、`scripts/`、`prompts/`、`tests/` 或遗留 `editions/` 内 | 套件路径上的野文件或未清理旧文件，单独列出并计为 drift |
 
 `project-extension` 与 `unknown` 的差别是**归属**而不是「是不是本地文件」：前者是项目自己的目录
 （`src/`、`docs/`、自建目录），后者占用了套件拥有的命名空间，可能是旧版本残留或本地改写，值得人工确认。
@@ -128,7 +127,7 @@ python scripts/check_drift.py <项目根> --json
 ```bash
 python scripts/validate_kit.py
 python -m unittest discover -s tests
-python -m py_compile scripts/orchestrator.py scripts/validate_kit.py scripts/check_drift.py scripts/build_release.py
+python -m py_compile scripts/validate_kit.py scripts/check_drift.py scripts/build_release.py
 python scripts/build_release.py
 python scripts/check_drift.py .
 ```

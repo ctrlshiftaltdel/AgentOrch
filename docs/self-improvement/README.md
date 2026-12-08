@@ -2,7 +2,7 @@
 
 > 状态：**S0 设计契约已冻结**（载体 Issue #47）。本目录只冻结设计，**不包含任何实现**：没有检查器、采集脚本、更新引擎或运行时服务。未实现的能力不得对外宣称已支持。
 > 权威范围：本目录定义“经验来源 / Lesson 生命周期 / 自我完善入口 / 更新安全 / 威胁模型”的**语义**；字段、必填、枚举的**机器权威**在 [`docs/contracts/schemas/`](../contracts/schemas/)；索引与验证方案在 [`docs/contracts/README.md`](../contracts/README.md)。
-> 与核心契约的关系：任务状态机、路径 / 资源锁、证据矩阵、合并门 G1–G6、edition 语义**只在** [`docs/orchestration.md`](../orchestration.md) 定义，本目录只引用，不复制、不改写。
+> 与核心契约的关系：任务状态机、路径 / 资源锁、证据矩阵、合并门 G1–G6、edition 语义**只在** [`docs/orchestration.md`](../../kit/orchestration.md) 定义，本目录只引用，不复制、不改写。
 
 ## 1. 文档地图
 
@@ -28,7 +28,7 @@
 | 状态转换、失败语义、人工决策点 | 本目录对应章节 | schema 中的 `enum` 是它的机器投影；两者不一致视为契约缺陷 |
 | 逐文件分类的默认动作与阻断条件 | [update-safety.md](update-safety.md) §3–§4 | `update-report` schema 只列出枚举，不重写动作表 |
 | 威胁与剩余风险 | [threat-model.md](threat-model.md) | 其它文档只引用威胁 ID |
-| 任务状态、锁、证据矩阵、合并门 | [`docs/orchestration.md`](../orchestration.md) | 本目录只引用章节号，不复制定义 |
+| 任务状态、锁、证据矩阵、合并门 | [`docs/orchestration.md`](../../kit/orchestration.md) | 本目录只引用章节号，不复制定义 |
 | 阶段顺序与状态 | [`docs/implementation-plan.md`](../implementation-plan.md) | 本目录不写任务状态 |
 
 任何 schema 变更都必须新开 Issue 重新冻结，并按 [`templates/contract-decision-log.md`](../../templates/contract-decision-log.md) 记录决策；实现任务不得在实现 PR 里顺手改契约。

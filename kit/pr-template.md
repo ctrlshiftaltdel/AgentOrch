@@ -1,4 +1,4 @@
-# PR-TEMPLATE.md — github 底座审查包
+# PR-TEMPLATE.md — GitHub PR 审查包
 
 PR 描述是审查入口，不是完成宣言。下列小节都必须填写；不适用的写“无”，不要留空。
 

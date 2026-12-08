@@ -1,6 +1,6 @@
 # Runtime Capability Record
 
-> Filled in **after** a real probe of one runtime, one version, one edition and one execution mode. One record per probed combination: a runtime upgrade, a different edition, or a different delivery mode is a different record.
+> Filled in **after** a real probe of one runtime, one version and one execution mode. One record per probed combination: a runtime upgrade or a different delivery mode is a different record.
 >
 > **Contract:** C1–C4 are defined once in [kit/orchestration.md](../kit/orchestration.md) §5. This template records **what was measured** for that contract plus the finer boundaries a scheduler actually depends on. It does not redefine C1–C4 and does not replace them.
 >
@@ -11,7 +11,7 @@
 ## When to use
 
 - Before claiming that this runtime can spawn / isolate / wait / collect a sub-agent or an execution instance, and before a task is routed to a runtime you have not used yet.
-- Again whenever the runtime, its exact version, the edition, the execution mode or the way results are collected changes — that is a new record, not an edit.
+- Again whenever the runtime, its exact version, the execution mode or the way results are collected changes — that is a new record, not an edit.
 - When a previous verdict has to be questioned: an expired probe date, a dead evidence link, or a probe whose result was ambiguous.
 - Before a stage closes: a stage that reports "we used sub-agents" without a record here has an unverified claim, not a capability.
 
@@ -22,7 +22,7 @@
 |-------|-------|-------|
 | Runtime name | | Product / CLI / service name, not a nickname |
 | Runtime version | | Exact version string as reported by the runtime; "latest" is not a version |
-| Edition | | Must be `github` (the only supported edition) and match `docs/PROJECT.md` |
+| Carrier | | GitHub (Issue / PR / CI) |
 | Execution mode | | `spawned-subagent` / `manual-handoff` / `scheduled-job` / other exact mode |
 | Delivery artifacts | | What actually comes back: diff, commit SHA, file, PR, log, exit code |
 | Probe date (UTC) | | `YYYY-MM-DDThh:mm:ssZ`; local time is not acceptable |
@@ -63,8 +63,8 @@ Answer each line; `UNKNOWN` or `N/A: <reason>` are the only alternatives to a me
 
 ## UNKNOWN and re-probe
 
-- A capability is `UNKNOWN` when it was not probed, when the probe predates the current runtime version, when the runtime or edition changed, when the evidence link no longer resolves, or when the probe result was ambiguous.
-- Re-probe the affected capabilities — not just the changed one — when any of these happens: runtime upgrade or downgrade, edition change, execution-mode change, collection mechanism change (logs, artifacts, API), a failed or cancelled probe, or this record being older than the project's stated review interval.
+- A capability is `UNKNOWN` when it was not probed, when the probe predates the current runtime version, when the runtime changed, when the evidence link no longer resolves, or when the probe result was ambiguous.
+- Re-probe the affected capabilities — not just the changed one — when any of these happens: runtime upgrade or downgrade, execution-mode change, collection mechanism change (logs, artifacts, API), a failed or cancelled probe, or this record being older than the project's stated review interval.
 - An unrelated capability may keep its old verdict only if its own probe date and evidence are still valid; "the rest still applies" is acceptable, "everything still applies" is not.
 - Downgrade a verdict to `UNKNOWN` first and re-probe second. Do not leave a stale `PASS` in place while the re-probe is pending.
 - After a downgrade, the routing decision falls back to manual handoff until the capability is `PASS` again; the record states the fallback, not just the missing capability.

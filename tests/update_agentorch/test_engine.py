@@ -23,14 +23,14 @@ NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
 UPSTREAM_15 = {
     'AGENTS.md': b'# AGENTS v1.5\n',
-    'docs/orchestration.md': b'# orchestration v1.5\n',
+    'kit/orchestration.md': b'# orchestration v1.5\n',
     'templates/task-packet.md': b'# packet v1.5\n',
     'editions/github/master.md': b'# master v1.5\n',
 }
 
 UPSTREAM_16 = {
     'AGENTS.md': b'# AGENTS v1.6\n',
-    'docs/orchestration.md': b'# orchestration v1.6\n',
+    'kit/orchestration.md': b'# orchestration v1.6\n',
     'templates/task-packet.md': b'# packet v1.6\n',
     'editions/github/master.md': b'# master v1.6\n',
     'templates/new-in-16.md': b'# new in 1.6\n',
@@ -565,13 +565,20 @@ class CliTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
-            with contextlib.redirect_stderr(_io.StringIO()):
-                self.assertEqual(support.cli.main(['--project', tmp]), 1)
+            # Format 2.0 removes the `edition` key from docs/PROJECT.md: a
+            # missing config defaults to `github` and then stops on missing
+            # MANIFEST.json baseline (exit 2) before any network call.
+            out = _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(_io.StringIO()):
+                self.assertEqual(support.cli.main(['--project', tmp]), 2)
+            self.assertIn('"result": "STOPPED_INVALID_BASELINE"', out.getvalue())
+            # An explicit unsupported or retired `edition` still fails closed
+            # with exit 1 before touching the engine.
             (project / 'docs').mkdir()
-            (project / 'docs' / 'PROJECT.md').write_text(
-                '- `edition`: `1`\n', encoding='utf-8')
-            with contextlib.redirect_stderr(_io.StringIO()):
-                self.assertEqual(support.cli.main(['--project', tmp]), 1)
+            for bad in ('- `edition`: `1`\n', '- `edition`: `local`\n'):
+                (project / 'docs' / 'PROJECT.md').write_text(bad, encoding='utf-8')
+                with contextlib.redirect_stderr(_io.StringIO()):
+                    self.assertEqual(support.cli.main(['--project', tmp]), 1)
 
 
 class ReportEvidenceTests(unittest.TestCase):

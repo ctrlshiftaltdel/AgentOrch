@@ -1,6 +1,6 @@
 # ACTIVE-TASK-REGISTRY.md — Issue 内活动任务登记块
 
-每个活动任务在其 Issue 内维护一个 `ORCH-TASK-REGISTRY` 注释块。它是 `github` 底座的活动锁记录：写入成功且通过开放 PR 路径检查，才算取得任务锁。
+每个活动任务在其 Issue 内维护一个 `ORCH-TASK-REGISTRY` 注释块。它是 GitHub 任务载体的活动锁记录：写入成功且通过开放 PR 路径检查，才算取得任务锁。
 
 ## 模板
 

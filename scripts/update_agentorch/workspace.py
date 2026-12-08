@@ -1063,7 +1063,7 @@ def legacy_root_matches_baseline(host_root, binding: BaselineBinding) -> list[st
     finally:
         if root_fd is not None:
             os.close(root_fd)
-    strict_prefixes = {'scripts', 'editions', 'templates'}
+    strict_prefixes = {'scripts', 'editions', 'templates', 'kit'}
     owned = {PurePosixPath(rel).parts[0] for rel in expected
              if len(PurePosixPath(rel).parts) > 1}
     for prefix in sorted(owned & strict_prefixes):
@@ -1125,13 +1125,11 @@ def managed_block(version: str) -> str:
         '',
         '- 职责：AgentOrch 作为本项目的任务 / 审查 / 证据推进引擎，不替代宿主规则。',
         '- AgentOrch Root：`agentorch/`；核心契约：`agentorch/kit/orchestration.md`。',
-        '- 内部操作手册：`agentorch/editions/<edition>/master.md`。',
-        '- 本机命令：在宿主根运行 `python agentorch/scripts/orchestrator.py --layout isolated '
-        '<command>`；',
-        '  隔离布局拒绝不带 `--layout isolated` 的裸调用。',
-        '- 本机私有数据：`agentorch/.local/`；任务库、配置与备份在 '
-        '`agentorch/.local/orchestration/`',
-        '  （不入 Git、不入发行包）。',
+        '- 工作流操作手册：`agentorch/kit/master.md`（全部 6 份随包规则位于 `agentorch/kit/`）。',
+        '- 本机命令：在宿主根运行 `python agentorch/scripts/validate_kit.py` 或 '
+        '`python agentorch/scripts/validate_kit.py --init-plan --root .`；',
+        '  任务登记与调度全部由 GitHub Issue / PR 承载。',
+        '- 本机私有数据：`agentorch/.local/`（不入 Git、不入发行包）。',
         '- 升级：只替换本受管区块；重复安装幂等；标记缺失 / 重复 / 不成对或',
         '  区块被手工修改时失败关闭，不覆盖宿主内容。',
     ]
@@ -1584,8 +1582,8 @@ def _required_paths(source_root: Path) -> list[str]:
     return paths
 
 
-def _category(path: str) -> str:
-    if path.startswith('editions/'):
+def _category(path: str, version: str = '') -> str:
+    if isinstance(version, str) and version.startswith('1.') and path.startswith('editions/'):
         return 'edition'
     if path.startswith('templates/'):
         return 'template'
@@ -1601,7 +1599,7 @@ def _manifest_bytes(files: dict[str, bytes], suite: str, version: str) -> bytes:
         data = normalize_line_endings(files[path])
         entries.append({
             'path': path,
-            'category': _category(path),
+            'category': _category(path, version),
             'sha256': sha256_bytes(data),
             'size': len(data),
         })
@@ -2028,7 +2026,8 @@ def _looks_like_legacy_root(host_root: Path) -> bool:
     return (_is_regular_path(root / 'VERSION.md')
             and (_is_regular_path(root / 'docs' / 'orchestration.md')
                  or _is_regular_path(root / 'kit' / 'orchestration.md'))
-            and (_is_directory_path(root / 'editions')
+            and (_is_directory_path(root / 'kit')
+                 or _is_directory_path(root / 'editions')
                  or _is_directory_path(root / 'templates')))
 
 
@@ -2100,7 +2099,7 @@ def _check_legacy_root_path(
         if entry.get('category') in ('core', 'edition', 'template') \
                 and rel not in ('AGENTS.md', 'MANIFEST.json'):
             removals.append(rel)
-    strict_prefixes = {'scripts', 'editions', 'templates'}
+    strict_prefixes = {'scripts', 'editions', 'templates', 'kit'}
     owned_prefixes = {PurePosixPath(rel).parts[0] for rel in entries
                       if len(PurePosixPath(rel).parts) > 1}
     for prefix in sorted(owned_prefixes & strict_prefixes):
@@ -2162,7 +2161,7 @@ def _check_legacy_root_at(
     # Unknown files under namespaces the manifest exclusively owns are ambiguous:
     # the installer cannot prove they belong to the kit, so it stops. `docs/` and
     # `tests/` are shared with the host project by design and are only read.
-    strict_prefixes = {'scripts', 'editions', 'templates'}
+    strict_prefixes = {'scripts', 'editions', 'templates', 'kit'}
     owned_prefixes = {PurePosixPath(rel).parts[0] for rel in entries
                       if len(PurePosixPath(rel).parts) > 1}
     for prefix in sorted(owned_prefixes & strict_prefixes):

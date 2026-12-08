@@ -6,11 +6,11 @@
 
 相关文件（本文只引用，不复制其中定义）：
 
-- 状态机、活动任务锁、合并门 G1–G6、证据矩阵：[docs/orchestration.md](../orchestration.md)
-- 阶段收口检查项：[docs/orchestration.md](../orchestration.md)
+- 状态机、活动任务锁、合并门 G1–G6、证据矩阵：[docs/orchestration.md](../../kit/orchestration.md)
+- 阶段收口检查项：[docs/orchestration.md](../../kit/orchestration.md)
 - 设计文档需回答的资源锁问题：[templates/design.md](../../templates/design.md)
 - 任务包字段定义（本 Issue 不改）：[templates/task-packet.md](../../templates/task-packet.md)
-- `github` 底座活动任务登记块：[editions/github/active-task-registry.md](../../editions/github/active-task-registry.md)
+- `github` 底座活动任务登记块：[editions/github/active-task-registry.md](../../kit/active-task-registry.md)
 
 ## 1. 范围与术语
 

@@ -119,16 +119,14 @@ REGISTRY_STATUSES = ('READY', 'DISPATCHED', 'IN_PROGRESS', 'PR_OPEN',
                      'CANCELED')
 RELEASED_REGISTRY_STATUSES = ('VERIFIED', 'CANCELED')
 MERGE_METHODS = ('merge', 'squash', 'rebase')
-VALID_EDITIONS = ('github',)
+CARRIER_EDITION = 'github'
 RETIRED_EDITIONS = ('local',)
-SECRET_PATTERNS = ('.env', '.env.*', '*secret*', '*token*', '*.pem', '*.key',
-                   'credentials*')
-SECRET_EXCEPTIONS = ('.env.example',)
-# A declaration is a bullet whose first token is `edition`, with any mix of
-# backticks or Markdown emphasis around it. Value parsing stays line-exact.
 EDITION_RE = re.compile(
     r'^[ \t]*[-*+][ \t]+(?P<form>[*_`]*edition[*_`]*)'
     r'(?=[ \t:：]|$)(?P<rest>[^\n]*)$', re.M)
+SECRET_PATTERNS = ('.env', '.env.*', '*secret*', '*token*', '*.pem', '*.key',
+                   'credentials*')
+SECRET_EXCEPTIONS = ('.env.example',)
 VERDICT_KEYS = {'verdict', 'base', 'head', 'diff_sha256', 'risk', 'tasks',
                 'findings'}
 # ------------------------------------------------------------------ adapters
@@ -369,21 +367,58 @@ def _is_within(path, root):
 
 # ----------------------------------------------------------------- project config
 
-def project_config(repo):
-    """Read the edition and path policy from ``docs/PROJECT.md``.
+def _validate_legacy_edition(text):
+    """Fail closed if a legacy `docs/PROJECT.md` still declares a retired/invalid `edition`.
 
-    The edition rule is the kit's strict one-line rule: exactly one declaration
-    whose value is ``github``. A missing, duplicate, empty or invalid declaration
-    is a preflight error, never a default. ``local`` is a retired edition and is
-    refused with retention / migration guidance instead of being scheduled.
+    Format 2.0 removes the `edition` key from `docs/PROJECT.md`, so 0 declarations
+    is the normal path and defaults to `github`. An explicit `edition: local` or
+    unsupported/duplicate declaration still fails closed rather than silently
+    running GitHub batch delivery against a retired local project.
+    """
+    matches = EDITION_RE.findall(text)
+    if not matches:
+        return
+    values = []
+    for form, raw in matches:
+        if form not in ('edition', '`edition`'):
+            values.append('')
+            continue
+        value = raw.strip()
+        if not value or value[0] not in ':：':
+            values.append('')
+            continue
+        value = value[1:].strip()
+        if len(value) >= 2 and value.startswith('`') and value.endswith('`'):
+            value = value[1:-1]
+        values.append(value)
+    if len(values) == 1 and values[0] in RETIRED_EDITIONS:
+        raise InputError(
+            'docs/PROJECT.md declares `edition: local`, which is retired: Format 2.0 '
+            'is GitHub-only and the local SQLite batch carrier has been removed. '
+            'Nothing was written. To keep an existing local install running, stay on '
+            'the verified Release v2.0.0 (tag v2.0.0) and do not upgrade this kit.')
+    if len(values) != 1 or values[0] != CARRIER_EDITION:
+        raise InputError(
+            'docs/PROJECT.md declares an unsupported legacy `edition` key '
+            f'(found {len(values)} declaration(s), values {values!r}); Format 2.0 is '
+            'GitHub-only — remove the `edition` key or set it to `github`')
+
+
+def project_config(repo):
+    """Read path, secret and verification policy from ``docs/PROJECT.md``.
+
+    Format 2.0 is pure GitHub and no longer requires an ``edition`` key in
+    ``docs/PROJECT.md``. The file itself is still required so path policy and
+    verification commands are read explicitly rather than guessed. A legacy
+    ``docs/PROJECT.md`` that explicitly declares retired ``local`` or an
+    unsupported ``edition`` value still fails closed.
     """
     path = Path(repo) / 'docs' / 'PROJECT.md'
     if not path.is_file():
-        raise InputError('docs/PROJECT.md is required to choose an edition')
+        raise InputError('docs/PROJECT.md is required for project policy')
     text = path.read_text(encoding='utf-8', errors='replace')
-    values = [_edition_value(form, rest) for form, rest in EDITION_RE.findall(text)]
-    return {'edition': values[0] if len(values) == 1 else None,
-            'edition_count': len(values), 'edition_values': values,
+    _validate_legacy_edition(text)
+    return {'edition': CARRIER_EDITION,
             'allowed': _policy_paths(text, '允许改动路径'),
             'forbidden': _policy_paths(text, '禁止改动路径') or [],
             'secrets': _secret_patterns(text),
@@ -464,18 +499,6 @@ def _project_verification(text):
     return requirements
 
 
-def _edition_value(form, raw):
-    if form not in ('edition', '`edition`'):
-        return ''
-    value = raw.strip()
-    if not value or value[0] not in ':：':
-        return ''
-    value = value[1:].strip()
-    if len(value) >= 2 and value.startswith('`') and value.endswith('`'):
-        value = value[1:-1]
-    return value
-
-
 def _policy_paths(text, needle):
     for line in text.splitlines():
         if needle in line:
@@ -495,29 +518,6 @@ def _secret_patterns(text):
             return [token.strip() for token in re.findall(r'`([^`]+)`', line)
                     if token.strip()]
     return []
-
-
-def _require_edition(config, expected=None):
-    if (config.get('edition_count') == 1
-            and config.get('edition') in RETIRED_EDITIONS):
-        raise InputError(
-            'docs/PROJECT.md declares `edition: local`, which is not supported by '
-            'this kit: the mainline and every next-generation install package '
-            'provide the `github` edition only, and the local SQLite batch carrier '
-            'has been retired. Nothing was written. To keep an existing local '
-            'install running, stay on the verified Release v2.0.0 (tag v2.0.0) and '
-            'do not upgrade this kit. To move forward, either stay on v2.0.0 or run '
-            'the one-time approved local -> github migration in kit/orchestration.md '
-            'section 6, then set "- `edition`: github" in docs/PROJECT.md. To roll '
-            'back after upgrading, reinstall the v2.0.0 release package.')
-    if config.get('edition_count') != 1 or config.get('edition') not in VALID_EDITIONS:
-        raise InputError(
-            'docs/PROJECT.md must declare exactly one `edition` of `github`; '
-            f'found {config.get("edition_count")} declaration(s), values '
-            f'{config.get("edition_values")!r}')
-    if expected is not None and config['edition'] != expected:
-        raise InputError(f'docs/PROJECT.md switched edition from {expected!r} to '
-                         f'{config["edition"]!r}')
 
 
 # ------------------------------------------------------------------- plan input
@@ -878,7 +878,6 @@ def validate_plan(raw, repo_override=None):
         raise InputError('the reviewer agent must differ from the executor agent')
     adapter = _parse_adapter(raw.get('executor_adapter'))
     config = project_config(repo)
-    _require_edition(config)
     tasks_raw = raw.get('tasks')
     if not isinstance(tasks_raw, list) or not tasks_raw:
         raise InputError('plan.tasks must be a nonempty list')
@@ -3369,8 +3368,7 @@ def _dispatch_github(plan, state, journal):
 
 
 def _dispatch_batch(plan, state, journal):
-    # The batch carrier is GitHub only; the retired local carrier is refused by
-    # _require_edition before any plan can reach this point.
+    # Format 2.0 is pure GitHub.
     _dispatch_github(plan, state, journal)
 
 
